@@ -20,7 +20,7 @@ The APK uses a debug signing key. APKs from different build machines or CI runs 
 | --- | --- |
 | Arcade | Twelve games with practice, difficulty, and personal bests. Connected sessions use real cube taps and game cues. Driving and course games use robot controls, telemetry, and [printable QR markers](course-markers.html). |
 | Explorer | Live camera, battery voltage and cube status, hold-to-drive steering, head and lift controls, a bounded Leave charger action, and a Stop control. |
-| Companion | Happy, sad, angry, surprised, sleepy, curious, and excited OLED expressions, with blinking and distinct, synthesized chirps and a 14-cue soundboard. Adjust the robot speaker from either the pairing or Companion screen. Chat or ask Cozmo to repeat your words. Word playback uses an installed offline Android voice and levels speech before sending it in the stock firmware sample format. |
+| Companion | Happy, sad, angry, surprised, sleepy, curious, and excited OLED expressions, with blinking and distinct, synthesized chirps and a 22-cue soundboard. Adjust the robot speaker from either the pairing or Companion screen. Chat or ask Cozmo to repeat your words. Word playback uses an installed offline Android voice and levels speech before sending it in the stock firmware sample format. |
 | Vision | Face detection, optional local profiles for familiar faces, QR course markers, and broad scene labels. Labels describe the image as a whole. Face profiles store descriptors locally and can be removed in Companion. |
 | Play and care | Scripted Freeplay reacts to charging, pickup, and familiar faces. The care station offers a cube treat activity and a status checkup. Robot Lab saves and plays short programs with waits, cube events, lights, gestures, and expressions. |
 
@@ -44,13 +44,13 @@ Captured on the Android emulator. The arcade and Explorer screenshots show Demo 
 
 ## Play all chirps
 
-On Windows, join Cozmo's Wi-Fi on the PC if using the emulator, or join it on the phone if using a phone connected to ADB. Close the stock app and Workshop before running the script. It builds and installs the debug APKs, then plays all seven expression chirps and fourteen soundboard cues in order. The wheels stay idle.
+On Windows, join Cozmo's Wi-Fi on the PC if using the emulator, or join it on the phone if using a phone connected to ADB. Close the stock app and Workshop before running the script. It builds and installs the debug APKs, then plays all seven expression sounds and twenty-two soundboard cues in order. The wheels stay idle.
 
 ```powershell
 .\scripts\Play-Chirps.ps1 -Volume 90
 ```
 
-Use the optional -Serial argument when multiple Android devices are attached. A released APK and a locally built APK may use different debug signing keys.
+Pass -Selection Vocal to audition the eight voice-like effects only. Add -PreviewPath followed by a WAV path to export the decoded frames locally without sending sound to Cozmo. See the [stock audio analysis](docs/audio-design.md) for what Workshop learned from the supplied app. Use the optional -Serial argument when multiple Android devices are attached. A released APK and a locally built APK may use different debug signing keys.
 
 ## Build from source
 

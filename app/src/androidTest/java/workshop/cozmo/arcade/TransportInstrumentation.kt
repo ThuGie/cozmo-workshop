@@ -25,6 +25,8 @@ class TransportInstrumentation : Instrumentation() {
     private var chirps = false
     private var volume = 90
     private var relay = true
+    private var vocalOnly = false
+    private var preview = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         hardware = arguments?.getString("hardware") == "true"
@@ -36,6 +38,8 @@ class TransportInstrumentation : Instrumentation() {
         chirps = arguments?.getString("chirps") == "true"
         volume = arguments?.getString("volume")?.toIntOrNull()?.coerceIn(0, 100) ?: 90
         relay = arguments?.getString("relay") != "false"
+        vocalOnly = arguments?.getString("selection") == "Vocal"
+        preview = arguments?.getString("preview") == "true"
         duration = arguments?.getString("seconds")?.toIntOrNull()?.coerceIn(10, 1200) ?: 10
         start()
     }
@@ -43,7 +47,10 @@ class TransportInstrumentation : Instrumentation() {
     override fun onStart() {
         val result = Bundle()
         try {
-            if (hardware) {
+            if (preview) {
+                val count = exportPreview()
+                result.putString("stream", "Chirp preview saved: $count sounds.")
+            } else if (hardware) {
                 result.putString("stream", verifyLiveRobot())
             } else {
                 verifyTransport()
@@ -102,9 +109,14 @@ class TransportInstrumentation : Instrumentation() {
         } finally { robot.close() }
     }
 
+    private fun soundSelection(): List<Triple<String, Mood, List<ByteArray>>> {
+        val reactions = if (vocalOnly) emptyList() else Mood.entries.map { Triple(it.label, it, chirp(it)) }
+        return reactions + SoundCue.entries.filter { !vocalOnly || it.voice != null }
+            .map { Triple(it.title, it.mood, it.frames()) }
+    }
+
     private fun playAllChirps(robot: LiveRobot): String {
-        val sounds = Mood.entries.map { Triple(it.label, it, chirp(it)) } +
-            SoundCue.entries.map { Triple(it.title, it.mood, it.frames()) }
+        val sounds = soundSelection()
         robot.setSpeakerVolume(volume)
         robot.speakSamples(List(4) { ByteArray(744) })
         SystemClock.sleep(500)
@@ -115,7 +127,7 @@ class TransportInstrumentation : Instrumentation() {
             val sent = robot.audioFramesSent
             val played = robot.audioFramesPlayed
             robot.speakSamples(frames)
-            check(observe(3000) { robot.audioFramesSent - sent >= frames.size }) {
+            check(observe(frames.size * 34L + 2200) { robot.audioFramesSent - sent >= frames.size }) {
                 "$name sent ${robot.audioFramesSent - sent}/${frames.size} frames"
             }
             val confirmed = observe(1000) { robot.audioFramesPlayed - played >= frames.size - 1 }
@@ -125,6 +137,35 @@ class TransportInstrumentation : Instrumentation() {
         val count = results.count { it.endsWith(", playback reported)") }
         return "Chirp sequence complete: ${sounds.size} sounds at $volume%. $count reported playback. " +
             results.joinToString(" · ")
+    }
+
+    private fun exportPreview(): Int {
+        val sounds = soundSelection()
+        val pauseFrames = 14
+        val samples = sounds.sumOf { (it.third.size + pauseFrames) * 744 }
+        val header = little(44).put("RIFF".encodeToByteArray()).putInt(samples * 2 + 36)
+            .put("WAVEfmt ".encodeToByteArray()).putInt(16).putShort(1).putShort(1)
+            .putInt(22050).putInt(44100).putShort(2).putShort(16)
+            .put("data".encodeToByteArray()).putInt(samples * 2).array()
+        java.io.File(targetContext.cacheDir, "chirp-preview.wav").outputStream().buffered().use { output ->
+            output.write(header)
+            val silence = ByteArray(pauseFrames * 744 * 2)
+            for ((_, _, frames) in sounds) {
+                for (frame in frames) {
+                    val pcm = little(frame.size * 2)
+                    for (sample in frame) {
+                        val value = sample.toInt() and 255
+                        val exponent = (value ushr 4) and 7
+                        val mantissa = value and 15
+                        val magnitude = if (exponent == 0) mantissa shl 4 else (16 + mantissa) shl (exponent + 3)
+                        pcm.putShort((if (value and 0x80 == 0) magnitude else -magnitude).toShort())
+                    }
+                    output.write(pcm.array())
+                }
+                output.write(silence)
+            }
+        }
+        return sounds.size
     }
 
     private fun verifyPhysicalMedia(robot: LiveRobot): String {

@@ -1,0 +1,30 @@
+# Cozmo stock audio analysis
+
+I inspected the supplied Android 3.6.6 APK and OBB and compared the native engine’s audio messages with a Cozmo running firmware 2457. Workshop uses the findings for compatible playback and original sound design.
+
+## How the stock app produces sound
+
+- **Recorded voices, effects, and music.** The OBB’s nested Wwise archive has 2,215 WEM media files and six banks. The banks separate Cozmo voice, effects, music, and UI. The stock event map calls up named reactions such as yawns, laughs, sighs, and sleep sounds. Individual families have multiple recorded media IDs.
+- **Animation timing and routing.** The stock animation data includes audio event IDs and millisecond trigger times. The engine exposes distinct audio-event, audio-routing, and robot animation-streaming paths. That supports synchronizing reactions with faces and movement, and separating device audio from the frames sent to the robot. The exact stock mix and output routing for every event were not measured.
+- **Spoken words.** The APK includes an Acapela speech library. Its speech configuration exposes pitch, speed, and voice shaping. This is separate from the recorded yawn, giggle, and sigh media.
+- **Robot speaker transport.** The native encoder emits a sign-and-magnitude companded byte with silence at zero. The engine sends 744 samples per robot audio message and a separate 16-bit hardware volume value. I followed the native output tick through the encoder and AudioSample serializer, rather than relying on the function name alone. All three native encoder tables match the same calculation, and the serializer writes the bytes directly with command ID 0x8E. The source files examined below are 48 kHz mono. The robot packets carry the rendered and resampled audio. Workshop sends roughly 30 audio messages per second.
+
+## Measured stock recordings
+
+The table covers distinct media IDs whose names in the supplied archive match each family. Durations and levels come from decoding those local files. Levels describe the digital recordings before mixing and speaker gain.
+
+| Family | Clips | Duration range | Median peak | Median RMS |
+| --- | ---: | ---: | ---: | ---: |
+| Yawn | 3 | 3.13–3.18 s | −1.2 dBFS | −13.4 dBFS |
+| Sigh | 6 | 0.89–1.77 s | −0.4 dBFS | −14.6 dBFS |
+| Giggle | 29 | 0.43–1.33 s | −0.0 dBFS | −12.7 dBFS |
+| Snore | 36 | 0.51–2.60 s | −0.0 dBFS | −15.2 dBFS |
+| Laugh | 10 | 0.43–0.82 s | −0.1 dBFS | −14.5 dBFS |
+
+## Workshop implementation
+
+- **Vocal effects.** The yawn has a breathy intake, an open vowel that falls and narrows, and a breathy release. A giggle uses four short voiced bursts with pauses. Sigh, snore, grumble, gasp, babble, and whimper each have their own timing, breath, and resonances. Each has three original variants.
+- **Electronic cues.** Greetings, game results, cube events, and similar UI feedback also have original electronic motifs. The soundboard pairs every sound with a face expression. Arcade and Freeplay trigger cues from their relevant events.
+- **Audio level and timing.** Workshop levels speech, soft-limits peaks, applies the robot’s hardware volume setting, and schedules audio on a fixed cadence. On firmware 2457, a 55-frame spoken line took 1.79 seconds to send after the timing fix, down from 2.44 seconds. The robot’s playback counter confirms consumption of frames. It does not measure sound pressure or intelligibility. The chirp script can also export the exact outgoing companded frames as a local WAV. This bypasses the robot speaker and gives a comparison for separating synthesis and hardware playback.
+
+The stock samples and sound banks stay in the supplied package. The public source contains Workshop’s original synthesis and the measured characteristics above.

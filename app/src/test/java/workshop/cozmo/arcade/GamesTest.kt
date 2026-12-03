@@ -95,4 +95,14 @@ class GamesTest {
         assertTrue(frame[1].toInt() < 0)
         assertTrue(frame.drop(2).all { it == 0.toByte() })
     }
+    @Test fun vocalEffectsHaveDistinctDurationsAndVariants() {
+        val yawn = vocalize(VocalEffect.YAWN, 0)
+        val giggle = vocalize(VocalEffect.GIGGLE, 0)
+        assertTrue(yawn.size > giggle.size * 2)
+        assertTrue(yawn.flattenBytes().any { it != 0.toByte() })
+        assertFalse(yawn.flattenBytes().contentEquals(vocalize(VocalEffect.YAWN, 1).flattenBytes()))
+        assertEquals(VocalEffect.entries.size, VocalEffect.entries.map { vocalize(it, 0).flattenBytes().contentHashCode() }.distinct().size)
+    }
+
+    private fun List<ByteArray>.flattenBytes(): ByteArray = flatMap { it.toList() }.toByteArray()
 }

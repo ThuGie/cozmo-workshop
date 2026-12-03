@@ -1,8 +1,10 @@
 [CmdletBinding()]
 param(
     [ValidateRange(0, 100)] [int]$Volume = 90,
+    [ValidateSet("All", "Vocal")] [string]$Selection = "All",
     [string]$Serial,
     [string]$AndroidSdk,
+    [string]$PreviewPath,
     [switch]$SkipBuild
 )
 
@@ -20,6 +22,7 @@ if (-not $Serial) {
     $Serial = $online[0]
 }
 
+if ($PreviewPath) { $PreviewPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PreviewPath) }
 $relay = $null
 $originalAndroidHome = $env:ANDROID_HOME
 Push-Location (Split-Path -Parent $PSScriptRoot)
@@ -31,7 +34,7 @@ try {
     }
 
     $isEmulator = $Serial -like 'emulator-*'
-    if ($isEmulator) {
+    if ($isEmulator -and -not $PreviewPath) {
         $link = Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
             $_.IPAddress -like '172.31.1.*' -and $_.IPAddress -ne '172.31.1.1'
         } | Select-Object -First 1
@@ -77,8 +80,20 @@ try {
     & $adb -s $Serial install -r 'app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'
     if ($LASTEXITCODE -ne 0) { throw 'Cannot install the chirp test APK.' }
 
+    if ($PreviewPath) {
+        $summary = @(& $adb -s $Serial shell am instrument -w -e preview true -e selection $Selection workshop.cozmo.arcade.test/workshop.cozmo.arcade.TransportInstrumentation)
+        if ($LASTEXITCODE -ne 0 -or ($summary -join [Environment]::NewLine) -notmatch 'Chirp preview saved') {
+            throw 'The preview could not be generated.'
+        }
+        $bytes = & $adb -s $Serial shell run-as workshop.cozmo.arcade base64 cache/chirp-preview.wav
+        if ($LASTEXITCODE -ne 0) { throw 'Unable to read the generated preview.' }
+        [IO.File]::WriteAllBytes($PreviewPath, [Convert]::FromBase64String(($bytes -join '')))
+        Write-Output "WAV preview saved to $PreviewPath"
+        return
+    }
+
     $relayArgument = $isEmulator.ToString().ToLowerInvariant()
-    $output = @(& $adb -s $Serial shell am instrument -w -e hardware true -e chirps true -e volume $Volume -e relay $relayArgument workshop.cozmo.arcade.test/workshop.cozmo.arcade.TransportInstrumentation)
+    $output = @(& $adb -s $Serial shell am instrument -w -e hardware true -e chirps true -e volume $Volume -e selection $Selection -e relay $relayArgument workshop.cozmo.arcade.test/workshop.cozmo.arcade.TransportInstrumentation)
     $output
     if ($LASTEXITCODE -ne 0 -or ($output -join [Environment]::NewLine) -notmatch 'Chirp sequence complete') {
         throw 'Cozmo did not finish playing the chirp sequence.'

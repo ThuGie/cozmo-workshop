@@ -101,27 +101,28 @@ internal fun packLeveledSpeech(pcm: IntArray): List<ByteArray> {
 
 private data class ChirpNote(val from: Double, val to: Double, val frames: Int)
 
-internal fun chirp(mood: Mood): List<ByteArray> {
-    val notes = when (mood) {
-        Mood.HAPPY -> listOf(ChirpNote(520.0, 730.0, 3), ChirpNote(820.0, 1060.0, 5))
-        Mood.SAD -> listOf(ChirpNote(600.0, 390.0, 9), ChirpNote(410.0, 300.0, 6))
-        Mood.ANGRY -> listOf(ChirpNote(210.0, 290.0, 4), ChirpNote(255.0, 190.0, 5))
-        Mood.SURPRISED -> listOf(ChirpNote(420.0, 1220.0, 6), ChirpNote(1100.0, 880.0, 4))
-        Mood.SLEEPY -> listOf(ChirpNote(300.0, 245.0, 11))
-        Mood.CURIOUS -> listOf(ChirpNote(460.0, 680.0, 5), ChirpNote(540.0, 760.0, 5))
-        Mood.EXCITED -> listOf(ChirpNote(520.0, 670.0, 3), ChirpNote(710.0, 920.0, 3), ChirpNote(850.0, 1260.0, 5))
-    }
-    return synthesizeChirp(notes)
+internal fun chirp(mood: Mood): List<ByteArray> = when (mood) {
+    Mood.HAPPY -> vocalize(VocalEffect.GIGGLE)
+    Mood.SAD -> vocalize(VocalEffect.SIGH)
+    Mood.ANGRY -> vocalize(VocalEffect.GRUMBLE)
+    Mood.SURPRISED -> vocalize(VocalEffect.GASP)
+    Mood.SLEEPY -> vocalize(VocalEffect.YAWN)
+    Mood.CURIOUS -> vocalize(VocalEffect.BABBLE)
+    Mood.EXCITED -> SoundCue.WIN.frames()
 }
 
-internal enum class SoundCue(val title: String, val mood: Mood) {
+internal enum class SoundCue(val title: String, val mood: Mood, val voice: VocalEffect? = null) {
     GREETING("Greeting", Mood.HAPPY), GOODBYE("Goodbye", Mood.SAD), THINKING("Thinking", Mood.CURIOUS),
     WIN("Win", Mood.EXCITED), MISS("Miss", Mood.SAD), TIE("Tie", Mood.CURIOUS),
     CUBE_FOUND("Cube found", Mood.SURPRISED), CUBE_TAP("Cube tap", Mood.HAPPY),
     SNACK("Snack", Mood.HAPPY), CHARGING("Charging", Mood.SLEEPY), PICKED_UP("Picked up", Mood.SURPRISED),
-    READY("Ready", Mood.EXCITED), WARNING("Warning", Mood.ANGRY), CHECKUP("Checkup", Mood.CURIOUS);
+    READY("Ready", Mood.EXCITED), WARNING("Warning", Mood.ANGRY), CHECKUP("Checkup", Mood.CURIOUS),
+    YAWN("Yawn", Mood.SLEEPY, VocalEffect.YAWN), SIGH("Sigh", Mood.SAD, VocalEffect.SIGH),
+    GIGGLE("Giggle", Mood.HAPPY, VocalEffect.GIGGLE), SNORE("Snore", Mood.SLEEPY, VocalEffect.SNORE),
+    GRUMBLE("Grumble", Mood.ANGRY, VocalEffect.GRUMBLE), GASP("Gasp", Mood.SURPRISED, VocalEffect.GASP),
+    BABBLE("Babble", Mood.CURIOUS, VocalEffect.BABBLE), WHIMPER("Whimper", Mood.SAD, VocalEffect.WHIMPER);
 
-    fun frames(): List<ByteArray> = synthesizeChirp(when (this) {
+    fun frames(): List<ByteArray> = voice?.let { vocalize(it) } ?: synthesizeChirp(when (this) {
         GREETING -> listOf(ChirpNote(520.0, 765.0, 4), ChirpNote(610.0, 890.0, 5))
         GOODBYE -> listOf(ChirpNote(700.0, 560.0, 5), ChirpNote(520.0, 390.0, 7))
         THINKING -> listOf(ChirpNote(355.0, 410.0, 4), ChirpNote(415.0, 460.0, 4), ChirpNote(440.0, 615.0, 6))
@@ -136,6 +137,7 @@ internal enum class SoundCue(val title: String, val mood: Mood) {
         READY -> listOf(ChirpNote(610.0, 610.0, 3), ChirpNote(610.0, 610.0, 3), ChirpNote(840.0, 1000.0, 4))
         WARNING -> listOf(ChirpNote(450.0, 385.0, 4), ChirpNote(450.0, 385.0, 4))
         CHECKUP -> listOf(ChirpNote(680.0, 850.0, 3), ChirpNote(530.0, 1020.0, 5))
+        YAWN, SIGH, GIGGLE, SNORE, GRUMBLE, GASP, BABBLE, WHIMPER -> error("Voice cue without a voice effect")
     })
 }
 

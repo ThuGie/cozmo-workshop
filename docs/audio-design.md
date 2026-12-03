@@ -27,3 +27,11 @@ The table covers distinct media IDs whose names in the supplied archive match ea
 - **Audio level and timing.** Workshop levels speech, soft-limits peaks, applies the robot’s hardware volume setting, and schedules audio on a fixed cadence. On firmware 2457, a 55-frame spoken line took 1.79 seconds to send after the timing fix, down from 2.44 seconds. The robot’s playback counter confirms consumption of frames. It does not measure sound pressure or intelligibility. The chirp script can also export the exact outgoing companded frames as a local WAV. This bypasses the robot speaker and gives a comparison for separating synthesis and hardware playback.
 
 The stock samples and sound banks stay in the supplied package. The public source contains the electronic chirps and the measured characteristics above. The experimental vocal effects were removed after the listening test.
+
+## Reconstruction update (0.3)
+
+The runtime now uses sixteen original formant-synthesized vocal intents: greeting, curiosity, anticipation, effort, surprise, delight, frustration, disappointment, laugh, giggle, sigh, yawn, snore, sleep, snack and checkup. Legacy expression chirps and soundboard/game cues route to these new voices. Each voice combines harmonic excitation, moving formants, breath and syllable envelopes with small seeded duration/pitch variations. These are replacement sounds, not stock recordings or a claim of matched listening quality.
+
+Eight traditional melodies have new synthesized arrangements; six begin unlocked and two unlock from care bonus boxes. Robot voice and motion sequences share elapsed-realtime scheduling and cancel with their owning activity. The detailed original animation/audio timing metadata is in `docs/reference/reaction-catalog.json`; WEM container metadata is in `audio-catalog.json`. Original media remains outside the APK.
+
+No listening or physical speaker verification has been performed for the new voice library. Existing measurements above describe the previous transport work and source recordings, not acceptance of these replacements.

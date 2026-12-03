@@ -30,7 +30,9 @@ enum class Mood(val label: String, val pitch: Float) {
     }
 }
 
-internal fun encodeFace(mood: Mood): ByteArray {
+internal fun encodeFace(mood: Mood): ByteArray = encodeFacePixels { x, y -> mood.lit(x, y) }
+
+internal fun encodeFacePixels(pixel: (Int, Int) -> Boolean): ByteArray {
     val bytes = mutableListOf<Int>()
     var previous: List<Int>? = null
     var x = 0
@@ -42,9 +44,9 @@ internal fun encodeFace(mood: Mood): ByteArray {
         val runs = mutableListOf<Int>()
         var y = 0
         while (y < HEIGHT) {
-            val color = mood.lit(at, y)
+            val color = pixel(at, y)
             val start = y
-            while (y < HEIGHT && mood.lit(at, y) == color) y++
+            while (y < HEIGHT && pixel(at, y) == color) y++
             val count = y - start - 1
             if (count == 31 && !color) return emptyList()
             val control = if (color) { if (y == HEIGHT) 2 else 1 } else 0
@@ -99,21 +101,15 @@ internal fun packLeveledSpeech(pcm: IntArray): List<ByteArray> {
     }
 }
 
-private data class ChirpNote(val from: Double, val to: Double, val frames: Int)
-
-internal fun chirp(mood: Mood): List<ByteArray> {
-    val notes = when (mood) {
-        Mood.HAPPY -> listOf(ChirpNote(520.0, 730.0, 3), ChirpNote(820.0, 1060.0, 5))
-        Mood.SAD -> listOf(ChirpNote(600.0, 390.0, 9), ChirpNote(410.0, 300.0, 6))
-        Mood.ANGRY -> listOf(ChirpNote(210.0, 290.0, 4), ChirpNote(255.0, 190.0, 5))
-        Mood.SURPRISED -> listOf(ChirpNote(420.0, 1220.0, 6), ChirpNote(1100.0, 880.0, 4))
-        Mood.SLEEPY -> listOf(ChirpNote(300.0, 245.0, 11))
-        Mood.CURIOUS -> listOf(ChirpNote(460.0, 680.0, 5), ChirpNote(540.0, 760.0, 5))
-        Mood.EXCITED -> listOf(ChirpNote(520.0, 670.0, 3), ChirpNote(710.0, 920.0, 3), ChirpNote(850.0, 1260.0, 5))
-    }
-    return synthesizeChirp(notes)
-}
-
+internal fun chirp(mood: Mood): List<ByteArray> = vocalize(when (mood) {
+    Mood.HAPPY -> VoiceIntent.GIGGLE
+    Mood.SAD -> VoiceIntent.DISAPPOINTMENT
+    Mood.ANGRY -> VoiceIntent.FRUSTRATION
+    Mood.SURPRISED -> VoiceIntent.SURPRISE
+    Mood.SLEEPY -> VoiceIntent.YAWN
+    Mood.CURIOUS -> VoiceIntent.CURIOUS
+    Mood.EXCITED -> VoiceIntent.DELIGHT
+}, System.nanoTime().toInt())
 internal enum class SoundCue(val title: String, val mood: Mood) {
     GREETING("Greeting", Mood.HAPPY), GOODBYE("Goodbye", Mood.SAD), THINKING("Thinking", Mood.CURIOUS),
     WIN("Win", Mood.EXCITED), MISS("Miss", Mood.SAD), TIE("Tie", Mood.CURIOUS),
@@ -121,42 +117,19 @@ internal enum class SoundCue(val title: String, val mood: Mood) {
     SNACK("Snack", Mood.HAPPY), CHARGING("Charging", Mood.SLEEPY), PICKED_UP("Picked up", Mood.SURPRISED),
     READY("Ready", Mood.EXCITED), WARNING("Warning", Mood.ANGRY), CHECKUP("Checkup", Mood.CURIOUS);
 
-    fun frames(): List<ByteArray> = synthesizeChirp(when (this) {
-        GREETING -> listOf(ChirpNote(520.0, 765.0, 4), ChirpNote(610.0, 890.0, 5))
-        GOODBYE -> listOf(ChirpNote(700.0, 560.0, 5), ChirpNote(520.0, 390.0, 7))
-        THINKING -> listOf(ChirpNote(355.0, 410.0, 4), ChirpNote(415.0, 460.0, 4), ChirpNote(440.0, 615.0, 6))
-        WIN -> listOf(ChirpNote(560.0, 590.0, 3), ChirpNote(785.0, 820.0, 4), ChirpNote(980.0, 1350.0, 7))
-        MISS -> listOf(ChirpNote(770.0, 510.0, 5), ChirpNote(490.0, 300.0, 5))
-        TIE -> listOf(ChirpNote(610.0, 700.0, 5), ChirpNote(700.0, 610.0, 5))
-        CUBE_FOUND -> listOf(ChirpNote(500.0, 920.0, 5), ChirpNote(1060.0, 940.0, 5))
-        CUBE_TAP -> listOf(ChirpNote(880.0, 530.0, 3))
-        SNACK -> listOf(ChirpNote(380.0, 580.0, 3), ChirpNote(450.0, 600.0, 3), ChirpNote(510.0, 810.0, 5))
-        CHARGING -> listOf(ChirpNote(390.0, 320.0, 5), ChirpNote(300.0, 250.0, 8))
-        PICKED_UP -> listOf(ChirpNote(330.0, 1120.0, 8))
-        READY -> listOf(ChirpNote(610.0, 610.0, 3), ChirpNote(610.0, 610.0, 3), ChirpNote(840.0, 1000.0, 4))
-        WARNING -> listOf(ChirpNote(450.0, 385.0, 4), ChirpNote(450.0, 385.0, 4))
-        CHECKUP -> listOf(ChirpNote(680.0, 850.0, 3), ChirpNote(530.0, 1020.0, 5))
-    })
-}
-
-private fun synthesizeChirp(notes: List<ChirpNote>): List<ByteArray> {
-    var phase = 0.0
-    return buildList {
-        for ((index, note) in notes.withIndex()) {
-            if (index > 0) add(ByteArray(744))
-            val samples = note.frames * 744
-            repeat(note.frames) { frame ->
-                add(ByteArray(744) { sample ->
-                    val progress = (frame * 744 + sample).toDouble() / samples
-                    val frequency = note.from + (note.to - note.from) * progress
-                    phase += 2 * Math.PI * frequency / 22050.0
-                    val envelope = sin(Math.PI * progress)
-                    val tone = sin(phase) + 0.24 * sin(phase * 2)
-                    encodeCozmoSample((tone * envelope * 12200).toInt())
-                })
-            }
-        }
-    }
+    fun frames(): List<ByteArray> = vocalize(when (this) {
+        GREETING -> VoiceIntent.GREETING
+        GOODBYE -> VoiceIntent.SIGH
+        THINKING, TIE -> VoiceIntent.CURIOUS
+        WIN, READY -> VoiceIntent.DELIGHT
+        MISS -> VoiceIntent.DISAPPOINTMENT
+        CUBE_FOUND, PICKED_UP -> VoiceIntent.SURPRISE
+        CUBE_TAP -> VoiceIntent.GIGGLE
+        SNACK -> VoiceIntent.SNACK
+        CHARGING -> VoiceIntent.SLEEP
+        WARNING -> VoiceIntent.FRUSTRATION
+        CHECKUP -> VoiceIntent.CHECKUP
+    }, System.nanoTime().toInt())
 }
 internal class CameraAssembler {
     private var frame = 0

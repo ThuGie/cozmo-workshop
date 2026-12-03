@@ -48,9 +48,12 @@ class MainActivity : ComponentActivity() {
     private var foreground by mutableStateOf(false)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        live = LiveRobot(applicationContext, getSystemService(ConnectivityManager::class.java))
+        live = (application as WorkshopApplication).session.robot
         localCompanion = LocalCompanion(applicationContext)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Mint, onPrimary = Ink, background = Ink,
                 surface = Panel, onBackground = Paper, onSurface = Paper, secondary = Amber, secondaryContainer = Mint, onSecondaryContainer = Ink)) {
@@ -59,14 +62,15 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onResume() { super.onResume(); foreground = true }
-    override fun onPause() { foreground = false; live.quiesce(); super.onPause() }
-    override fun onDestroy() { live.close(); cleanup.launch { localCompanion.close() }; super.onDestroy() }
+    override fun onPause() { foreground = false; if (!(application as WorkshopApplication).session.autonomous && !(application as WorkshopApplication).session.busy) live.quiesce(); super.onPause() }
+    override fun onDestroy() { cleanup.launch { localCompanion.close() }; super.onDestroy() }
 }
 
 @Composable
 private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground: Boolean) {
     val preferences = LocalContext.current.getSharedPreferences("workshop", 0)
-    var page by remember { mutableStateOf("Connect") }
+    val session = (LocalContext.current.applicationContext as WorkshopApplication).session
+    var page by remember { mutableStateOf(if (live.connected) "Home" else "Connect") }
     var pairing by remember { mutableStateOf(false) }
     val ready = live.connected && live.telemetry != null
     val context = LocalContext.current
@@ -80,37 +84,37 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
     LaunchedEffect(ready) {
         if (ready && pairing) {
             pairing = false
-            page = "Arcade"
-            live.express(Mood.EXCITED)
-            if (!muted) live.playCue(SoundCue.READY)
-            if (foreground && live.telemetry?.blocked == false) {
-                live.setHead(0.30f)
-            }
+            page = "Home"
         } else if (!ready) {
             game = null
             page = "Connect"
         }
     }
-    BackHandler(game != null || page !in setOf("Arcade", "Connect")) {
-        if (game != null) game = null else page = "Arcade"
+    BackHandler(game != null || page !in setOf("Home", "Connect")) {
+        if (game != null) game = null else page = "Home"
     }
     Surface(modifier = Modifier.fillMaxSize(), color = Ink) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("COZMO WORKSHOP", fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-                TextButton(onClick = { live.stop(); game = null; page = "Connect" }) {
+                TextButton(onClick = { session.pause("Stopped by user"); game = null; page = "Connect" }) {
                     Text(if (ready) "Cozmo connected" else "Connect Cozmo")
                 }
+            }
+            if (ready) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(session.activity, Modifier.weight(1f), color = Mint)
+                OutlinedButton(onClick = { session.pause("Stopped by user"); game = null; page = "Home" }) { Text("Stop") }
             }
             val dockState = live.telemetry
             if (ready && dockState?.onCharger == true) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = foreground && !dockState.unsafe, onClick = live::leaveCharger) {
+                    Button(enabled = foreground && !dockState.unsafe, onClick = { session.takeover(ControlOwner.MANUAL); live.leaveCharger() }) {
                         Text("Drive off charger")
                     }
-                    OutlinedButton(onClick = live::stop) { Text("Stop") }
+                    OutlinedButton(onClick = { session.pause("Stopped by user"); game = null; page = "Home" }) { Text("Stop") }
                 }
                 Text("Clear the floor in front of Cozmo first.", color = Amber)
             }
@@ -119,20 +123,21 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                     val selected = game
                     when {
                         selected != null -> GameScreen(selected, muted, reduced, foreground, live, { live.stop(); game = null })
-                        page == "Arcade" -> Column(Modifier.verticalScroll(rememberScrollState()),
+                        page == "Extras" -> Column(Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Surface(color = Mint, contentColor = Ink, shape = RoundedCornerShape(20.dp)) {
                                 Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text("Arcade", fontSize = 40.sp, fontWeight = FontWeight.Black, lineHeight = 42.sp)
-                                        Text("12 games with Cozmo")
+                                        Text("Extra games", fontSize = 40.sp, fontWeight = FontWeight.Black, lineHeight = 42.sp)
+                                        Text("Workshop games · original games in development")
                                     }
                                     Eyes(Modifier.size(108.dp, 72.dp), "Happy", reduced)
                                 }
                             }
-                            Game.entries.forEachIndexed { index, item ->
+                            OutlinedButton(onClick = { page = "Companion" }) { Text("Chat and soundboard") }
+                            Game.entries.filter { it != Game.DIRECTOR }.forEachIndexed { index, item ->
                                 val best = preferences.getInt("best-${item.name}", 0)
-                                Surface(onClick = { game = item }, color = Panel, shape = RoundedCornerShape(14.dp)) {
+                                Surface(onClick = { session.takeover(ControlOwner.ACTIVITY); game = item }, color = Panel, shape = RoundedCornerShape(14.dp)) {
                                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         CubeArt(index % 3, Modifier.size(38.dp))
@@ -145,6 +150,7 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                                 }
                             }
                         }
+                        page == "Home" -> SessionHome(session)
                         page == "Explorer" -> LiveExplorer(live, foreground)
                         page == "Companion" -> Companion(live, localCompanion, muted, foreground, volume) { level ->
                             volume = level
@@ -158,8 +164,8 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }) { Text("Wi-Fi settings") }
                                 Button(onClick = {
-                                    if (ready) { pairing = false; live.disconnect() }
-                                    else { pairing = true; live.connect() }
+                                    if (ready) { pairing = false; context.startService(Intent(context, RobotSessionService::class.java).setAction("disconnect")) }
+                                    else { pairing = true; context.startForegroundService(Intent(context, RobotSessionService::class.java).setAction("connect")) }
                                 }) { Text(if (live.connected) "Disconnect" else "Connect") }
                             }
                             if (ready) {
@@ -170,7 +176,7 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                                     preferences.edit().putInt("robot-volume", level).apply()
                                     live.setSpeakerVolume(level)
                                 }
-                                Button(onClick = { page = "Arcade" }) { Text("Open arcade") }
+                                Button(onClick = { page = "Home" }) { Text("Open home") }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Mute sounds", Modifier.weight(1f))
@@ -185,12 +191,31 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                 }
             }
             NavigationBar(containerColor = Ink) {
-                listOf("Arcade" to "▦", "Explorer" to "⌖", "Companion" to "◡").forEach { (tab, icon) ->
-                    NavigationBarItem(selected = game == null && tab == page,
-                        enabled = ready, onClick = { live.stop(); game = null; page = tab },
-                        icon = { Text(icon, fontSize = 22.sp) }, label = { Text(tab) })
+                listOf("Home", "Explorer", "Extras").forEach { tab ->
+                    NavigationBarItem(selected = game == null && (tab == page || tab == "Extras" && page == "Companion"),
+                        enabled = ready, onClick = {
+                            if (tab == "Explorer") session.takeover(ControlOwner.MANUAL)
+                            else if (page == "Explorer" && tab == "Home") session.resume()
+                            game = null; page = tab
+                        },
+                        icon = { NavSymbol(tab) }, label = { Text(tab) })
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NavSymbol(tab: String) {
+    Canvas(Modifier.size(24.dp)) {
+        val color = Mint
+        val stroke = 2.dp.toPx()
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color,
+            Offset(size.width*x1,size.height*y1),Offset(size.width*x2,size.height*y2),stroke)
+        when(tab) {
+            "Home" -> { line(.15f,.45f,.5f,.15f);line(.5f,.15f,.85f,.45f);line(.25f,.4f,.25f,.85f);line(.75f,.4f,.75f,.85f);line(.25f,.85f,.75f,.85f) }
+            "Explorer" -> { drawCircle(color,size.minDimension*.3f,style=androidx.compose.ui.graphics.drawscope.Stroke(stroke));line(.5f,.05f,.5f,.3f);line(.5f,.7f,.5f,.95f);line(.05f,.5f,.3f,.5f);line(.7f,.5f,.95f,.5f) }
+            else -> { for(x in 0..1) for(y in 0..1) drawRect(color,Offset(size.width*(.15f+x*.4f),size.height*(.15f+y*.4f)),Size(size.width*.25f,size.height*.25f)) }
         }
     }
 }
@@ -243,7 +268,6 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
     var model by remember { mutableStateOf<Round?>(null) }
     var revision by remember { mutableIntStateOf(0) }
     var best by remember { mutableIntStateOf(preferences.getInt("best-${game.name}", 0)) }
-    val steps = remember { mutableStateListOf<Gesture>() }
     val scope = rememberCoroutineScope()
     var performing by remember { mutableStateOf(false) }
     val round = model
@@ -251,7 +275,7 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
     val motion = game in setOf(Game.SCOUT, Game.PIT, Game.CARGO, Game.ROVER)
     val cubePlay = game in setOf(Game.SIGNAL, Game.BEAT, Game.LOCK, Game.TEAM, Game.BLUFF, Game.DASH)
     val needsCamera = motion || game in setOf(Game.DASH, Game.TOWER)
-    val needsMotion = motion || game in setOf(Game.DASH, Game.DIRECTOR)
+    val needsMotion = motion || game == Game.DASH
     val blocker = when {
         !live.connected || live.telemetry == null -> "Waiting for Cozmo telemetry."
         cubePlay && live.cubeIds.size < cubes -> "Connect $cubes cubes · ${live.cubeIds.size} found."
@@ -266,7 +290,6 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
         if (cubePlay) live.cubeIds.indices.forEach { live.lightCube(it, 0) }
     } }
     fun start(practice: Boolean) {
-        steps.clear()
         model = Round(game, level, cubes, practice)
     }
     fun update(action: () -> Unit) {
@@ -314,19 +337,6 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
             live.setHead(0.31f)
         }
     }
-    var referencePlayed by remember(round) { mutableStateOf(false) }
-    LaunchedEffect(round, foreground, ready) {
-        if (game != Game.DIRECTOR || round == null || !canAct || referencePlayed || round.done) return@LaunchedEffect
-        performing = true
-        try {
-            for (step in round.routine) {
-                if (!canAct || live.telemetry?.blocked != false) return@LaunchedEffect
-                if (step != Gesture.BEEP || !muted) live.perform(step)
-                delay(550)
-            }
-            referencePlayed = true
-        } finally { performing = false }
-    }
     val roverStart = remember(round) { live.telemetry }
     LaunchedEffect(live, round, round?.round, round?.done, ready, foreground, dashArmed) {
         if (round != null && !round.done && ready && foreground && game == Game.DASH && dashArmed) {
@@ -372,7 +382,7 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)) {
-        TextButton(onClick = back) { Text("‹ Arcade") }
+        TextButton(onClick = back) { Text("Back to Extras") }
         Title(game.title)
         Text(game.instruction)
         if (round == null) {
@@ -470,23 +480,6 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
                                 else -> if (round.carrying) "Unload cargo" else "Load cargo"
                             })
                         }
-                    } else if (game == Game.DIRECTOR) {
-                        Text("Arrange the moves and play them on Cozmo.")
-                        GestureChooser(steps)
-                        Button(enabled = ready && steps.isNotEmpty() && !performing, onClick = {
-                            val routine = steps.toList()
-                            performing = true
-                            scope.launch {
-                                try {
-                                    for (step in routine) {
-                                        if (!canAct || live.telemetry?.blocked != false) return@launch
-                                        if (step != Gesture.BEEP || !muted) live.perform(step)
-                                        delay(400)
-                                    }
-                                    if (canAct) update { round.submit(routine); steps.clear() }
-                                } finally { performing = false }
-                            }
-                        }) { Text("Play routine") }
                     } else {
                         if (game == Game.BLUFF) Eyes(Modifier.fillMaxWidth().height(108.dp), if (round.go) "Excited" else "Sleepy", reduced)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -527,23 +520,12 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
 }
 
 @Composable
-private fun GestureChooser(steps: MutableList<Gesture>) {
-    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        for (gesture in Gesture.entries) {
-            OutlinedButton(enabled = steps.size < 12, modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(4.dp), onClick = { steps.add(gesture) }) { Text(gesture.label) }
-        }
-    }
-    Text(steps.joinToString(" → ") { it.label }.ifEmpty { "Add a move to your routine." })
-    if (steps.isNotEmpty()) TextButton(onClick = { steps.removeAt(steps.lastIndex) }) { Text("Undo move") }
-}
-
-@Composable
 private fun Companion(
     live: LiveRobot, local: LocalCompanion, muted: Boolean,
     foreground: Boolean, volume: Int, onVolume: (Int) -> Unit
 ) {
     val context = LocalContext.current
+    val session = (context.applicationContext as WorkshopApplication).session
     val speech = remember { OfflineSpeech(context) }
     val scope = rememberCoroutineScope()
     var prepared by remember { mutableStateOf(false) }
@@ -562,56 +544,11 @@ private fun Companion(
             finally { loading = false }
         }
     }
-    DisposableEffect(speech) { onDispose { speech.close(); live.stop() } }
+    DisposableEffect(speech) { onDispose { speech.close() } }
     var expression by remember { mutableStateOf(Mood.HAPPY) }
     var soundboard by remember { mutableStateOf(false) }
-    val prefs = LocalContext.current.getSharedPreferences("workshop", 0)
-    val steps = remember { mutableStateListOf<Gesture>().apply {
-        prefs.getString("routine", "").orEmpty().split(",").mapNotNull { name ->
-            Gesture.entries.firstOrNull { it.name == name }
-        }.forEach { add(it) }
-    } }
     var message by remember { mutableStateOf("") }
     var response by remember { mutableStateOf(CompanionReply("Hello, human!", "Happy")) }
-    var playing by remember { mutableStateOf(false) }
-    var freeplay by remember { mutableStateOf(false) }
-    val noticed = live.detection.takeIf { it.fresh }?.familiar?.firstOrNull()
-    val lifted = live.telemetry?.pickedUp
-    val charging = live.telemetry?.charging
-    LaunchedEffect(freeplay, noticed, lifted, charging, foreground) {
-        if (!freeplay || !foreground) return@LaunchedEffect
-        val reaction = when {
-            lifted == true -> Mood.SURPRISED to "Whoa! Up we go."
-            charging == true -> Mood.SLEEPY to "Time to recharge."
-            noticed != null -> Mood.HAPPY to "Hi, $noticed!"
-            else -> Mood.CURIOUS to "Want to play a game?"
-        }
-        expression = reaction.first
-        response = CompanionReply(reaction.second, reaction.first.label)
-        live.express(expression)
-        if (!muted && noticed == null) {
-            live.playCue(when {
-                lifted == true -> SoundCue.PICKED_UP
-                charging == true -> SoundCue.CHARGING
-                else -> SoundCue.THINKING
-            })
-        }
-        if (!muted && noticed != null && lifted != true && charging != true) {
-            val words = speech.synthesize(reaction.second, expression)
-            if (words.isEmpty()) live.speakChirp(expression) else live.speakSamples(words)
-        }
-    }
-    LaunchedEffect(playing, foreground) {
-        if (!foreground) { playing = false; return@LaunchedEffect }
-        if (!playing) return@LaunchedEffect
-        try {
-            for (step in steps.toList()) {
-                if (step != Gesture.BEEP || !muted) live.perform(step)
-                response = CompanionReply(step.label, expression.label)
-                delay(500)
-            }
-        } finally { playing = false }
-    }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Title("Companion")
         MoodFace(expression, Modifier.fillMaxWidth().height(140.dp))
@@ -621,6 +558,7 @@ private fun Companion(
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     row.forEach { item ->
                         FilterChip(expression == item, {
+                            session.takeover(ControlOwner.ACTIVITY)
                             expression = item
                             live.express(item)
                             if (!muted) live.speakChirp(item)
@@ -637,6 +575,7 @@ private fun Companion(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { cue ->
                         OutlinedButton(enabled = !muted && live.connected, onClick = {
+                            session.takeover(ControlOwner.ACTIVITY)
                             expression = cue.mood
                             live.express(cue.mood)
                             live.playCue(cue)
@@ -657,6 +596,7 @@ private fun Companion(
         OutlinedTextField(message, { message = it.take(160) }, label = { Text("Say something to Cozmo") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
         Button(enabled = message.isNotBlank() && !asking, onClick = {
+            val requestToken = session.takeover(ControlOwner.ACTIVITY)
             val prompt = message
             val detected = live.detection.takeIf { it.fresh }
             val scene = if (detected == null) "Camera observations unavailable"
@@ -670,24 +610,29 @@ private fun Companion(
                     response = generated?.let { CompanionReply(it, expression.label) } ?: fallback
                     if (!muted) {
                         val frames = speech.synthesize(response.text, expression)
-                        if (frames.isEmpty()) live.speakChirp(expression) else live.speakSamples(frames)
+                        if (session.owns(requestToken, ControlOwner.ACTIVITY)) {
+                            if (frames.isEmpty()) live.speakChirp(expression) else live.speakSamples(frames)
+                        }
                     }
                 } finally { asking = false }
             }
         }) { Text(if (asking) "Thinking…" else "Say it") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = message.isNotBlank() && !muted && !asking, onClick = {
+                val requestToken = session.takeover(ControlOwner.ACTIVITY)
                 val words = message
                 message = ""
                 asking = true
                 scope.launch {
                     try {
                         val frames = speech.synthesize(words, expression)
-                        if (frames.isEmpty()) live.speakChirp(expression) else live.speakSamples(frames)
+                        if (session.owns(requestToken, ControlOwner.ACTIVITY)) {
+                            if (frames.isEmpty()) live.speakChirp(expression) else live.speakSamples(frames)
+                        }
                     } finally { asking = false }
                 }
             }) { Text("Repeat my words") }
-            FilterChip(freeplay, { freeplay = !freeplay }, { Text("Freeplay") })
+
         }
         Text(modelStatus, color = Mint)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -710,19 +655,7 @@ private fun Companion(
             }) { Text("Use model") }
         }
         FaceProfiles(live)
-        CareStation(live, muted)
-        RobotLab(live, foreground, muted)
-        Title("Trick editor")
-        GestureChooser(steps)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = steps.isNotEmpty() || playing, onClick = { playing = !playing }) {
-                Text(if (playing) "Stop routine" else "Play routine")
-            }
-            OutlinedButton(onClick = {
-                prefs.edit().putString("routine", steps.joinToString(",") { it.name }).apply()
-                response = CompanionReply("Routine saved.", "Happy")
-            }) { Text("Save") }
-        }
+
     }
 }
 

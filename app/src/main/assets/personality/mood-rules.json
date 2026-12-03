@@ -1,0 +1,459 @@
+{
+  "decay": [
+    {
+      "emotionType": "default",
+      "nodes": [
+        {
+          "x": 0,
+          "y": 1
+        },
+        {
+          "x": 10,
+          "y": 1
+        },
+        {
+          "x": 30,
+          "y": 0.9
+        },
+        {
+          "x": 75,
+          "y": 0.6
+        },
+        {
+          "x": 150,
+          "y": 0
+        }
+      ]
+    },
+    {
+      "emotionType": "WantToPlay",
+      "nodes": [
+        {
+          "x": 0,
+          "y": 1
+        }
+      ]
+    },
+    {
+      "emotionType": "Social",
+      "nodes": [
+        {
+          "x": 0,
+          "y": 1
+        },
+        {
+          "x": 10,
+          "y": 1
+        },
+        {
+          "x": 20,
+          "y": 0.6
+        },
+        {
+          "x": 60,
+          "y": 0.2
+        },
+        {
+          "x": 100,
+          "y": 0
+        }
+      ]
+    },
+    {
+      "emotionType": "Confident",
+      "nodes": [
+        {
+          "x": 0,
+          "y": 1
+        },
+        {
+          "x": 30,
+          "y": 1
+        },
+        {
+          "x": 60,
+          "y": 0.5
+        },
+        {
+          "x": 70,
+          "y": 0
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "DrivingActionFailedWithRetry",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": -0.04
+        },
+        {
+          "emotionType": "Confident",
+          "value": -0.1
+        }
+      ]
+    },
+    {
+      "name": "DrivingActionFailedWithAbort",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": -0.1
+        },
+        {
+          "emotionType": "Confident",
+          "value": -0.2
+        }
+      ]
+    },
+    {
+      "name": "PickingOrPlacingActionFailedWithRetry",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": -0.08
+        },
+        {
+          "emotionType": "Confident",
+          "value": -0.2
+        }
+      ]
+    },
+    {
+      "name": "PickingOrPlacingActionFailedWithAbort",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": -0.12
+        },
+        {
+          "emotionType": "Confident",
+          "value": -0.2
+        }
+      ]
+    },
+    {
+      "name": "DrivingActionSucceeded",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": 0.04
+        }
+      ]
+    },
+    {
+      "name": "PickupSucceeded",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": 0.08
+        },
+        {
+          "emotionType": "Confident",
+          "value": 0.2
+        }
+      ]
+    },
+    {
+      "name": "StackSucceeded",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": 0.12
+        },
+        {
+          "emotionType": "Confident",
+          "value": 0.2
+        }
+      ]
+    },
+    {
+      "name": "RollSucceeded",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": 0.12
+        },
+        {
+          "emotionType": "Confident",
+          "value": 0.2
+        }
+      ]
+    },
+    {
+      "name": "FlipBlockSucceeded",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": 0.8
+        },
+        {
+          "emotionType": "Confident",
+          "value": 0.5
+        }
+      ]
+    },
+    {
+      "name": "DriveOffCharger",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": 0.3
+        }
+      ]
+    },
+    {
+      "name": "CliffDetected",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": -0.12
+        },
+        {
+          "emotionType": "Calm",
+          "value": -0.12
+        },
+        {
+          "emotionType": "Brave",
+          "value": -0.12
+        }
+      ]
+    },
+    {
+      "name": "CliffReact",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": -0.12
+        },
+        {
+          "emotionType": "Calm",
+          "value": -0.12
+        },
+        {
+          "emotionType": "Brave",
+          "value": -0.12
+        }
+      ]
+    },
+    {
+      "name": "FoundObservedObject",
+      "emotionAffectors": [
+        {
+          "emotionType": "Excited",
+          "value": 0.08
+        }
+      ]
+    },
+    {
+      "name": "FoundPossibleObject",
+      "emotionAffectors": [
+        {
+          "emotionType": "Excited",
+          "value": 0.03
+        }
+      ]
+    },
+    {
+      "name": "LookAtFaceVerified",
+      "emotionAffectors": [
+        {
+          "emotionType": "Social",
+          "value": 0.08
+        }
+      ]
+    },
+    {
+      "name": "InteractWithNamedFace",
+      "emotionAffectors": [
+        {
+          "emotionType": "Social",
+          "value": 0.8
+        }
+      ]
+    },
+    {
+      "name": "InteractWithUnnamedFace",
+      "emotionAffectors": [
+        {
+          "emotionType": "Social",
+          "value": 0.6
+        }
+      ]
+    },
+    {
+      "name": "InteractWithFaceRetry",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": -0.1
+        }
+      ]
+    },
+    {
+      "name": "GreetingSayName",
+      "emotionAffectors": [
+        {
+          "emotionType": "Social",
+          "value": 0.6
+        }
+      ]
+    },
+    {
+      "name": "HikingBroughtLastCubeToBeacon",
+      "emotionAffectors": [
+        {
+          "emotionType": "Excited",
+          "value": 0.2
+        },
+        {
+          "emotionType": "Happy",
+          "value": 0.36
+        }
+      ]
+    },
+    {
+      "name": "HikingBroughtCubeToBeacon",
+      "emotionAffectors": [
+        {
+          "emotionType": "Excited",
+          "value": 0.16
+        },
+        {
+          "emotionType": "Happy",
+          "value": 0.12
+        }
+      ]
+    },
+    {
+      "name": "HikingNoLocationAtBeacon",
+      "emotionAffectors": [
+        {
+          "emotionType": "Excited",
+          "value": -0.1
+        },
+        {
+          "emotionType": "Happy",
+          "value": -0.16
+        }
+      ]
+    },
+    {
+      "name": "OCD_Celebrate",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": 0.25
+        },
+        {
+          "emotionType": "Confident",
+          "value": 0.5
+        },
+        {
+          "emotionType": "Calm",
+          "value": 0.12
+        }
+      ]
+    },
+    {
+      "name": "OCD_PickupFail",
+      "emotionAffectors": [
+        {
+          "emotionType": "Happy",
+          "value": -0.12
+        },
+        {
+          "emotionType": "Confident",
+          "value": -0.12
+        },
+        {
+          "emotionType": "Calm",
+          "value": -0.12
+        }
+      ]
+    },
+    {
+      "name": "FinishedMinorFrustration",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": 0.1
+        }
+      ]
+    },
+    {
+      "name": "FinishedMajorFrustration",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "name": "TooManyResumesCliffOrMovement",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": -1.0
+        }
+      ]
+    },
+    {
+      "name": "ReactToUnexpectedMovement",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": -0.2
+        }
+      ]
+    },
+    {
+      "name": "SuccessfulSpark",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "name": "SparkPending",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": 0.5
+        }
+      ]
+    },
+    {
+      "name": "StrongWorkoutCompleted",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": 1.0
+        }
+      ]
+    },
+    {
+      "name": "MediumWorkoutCompleted",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": 0.2
+        }
+      ]
+    },
+    {
+      "name": "WeakWorkoutCompleted",
+      "emotionAffectors": [
+        {
+          "emotionType": "Confident",
+          "value": -0.4
+        }
+      ]
+    }
+  ]
+}

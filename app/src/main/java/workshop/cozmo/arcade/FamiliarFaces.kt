@@ -15,7 +15,7 @@ import org.opencv.objdetect.FaceRecognizerSF
 import java.io.File
 import kotlin.math.sqrt
 
-internal data class FaceScan(val count: Int, val descriptor: FloatArray?, val names: List<String>)
+internal data class FaceScan(val count: Int, val descriptor: FloatArray?, val names: List<String>, val tracks: List<FaceTrack> = emptyList())
 
 internal class FamiliarFaces(private val context: Context) {
     private val preferences = context.getSharedPreferences("face_profiles", Context.MODE_PRIVATE)
@@ -51,6 +51,7 @@ internal class FamiliarFaces(private val context: Context) {
                 model.setInputSize(bgr.size())
                 model.detect(bgr, boxes)
                 val identified = mutableListOf<String>()
+                val tracks = mutableListOf<FaceTrack>()
                 var descriptor: FloatArray? = null
                 for (i in 0 until boxes.rows().coerceAtMost(4)) {
                     val face = boxes.row(i)
@@ -65,12 +66,15 @@ internal class FamiliarFaces(private val context: Context) {
                             name to cosine(vector, normalized)
                         }.sortedByDescending { it.second }
                         val best = match.firstOrNull()
+                        tracks += FaceTrack(((face.get(0, 0)[0] + face.get(0, 2)[0] / 2) / bitmap.width).toFloat(),
+                            ((face.get(0, 1)[0] + face.get(0, 3)[0] / 2) / bitmap.height).toFloat(),
+                            (face.get(0, 2)[0] / bitmap.width).toFloat(), best?.takeIf { it.second >= 0.48f }?.first)
                         if (best != null && best.second >= 0.48f &&
                             best.second - (match.getOrNull(1)?.second ?: 0f) > 0.08f) identified.add(best.first)
                     } finally { face.release() }
                 }
                 recent = descriptor?.let { SystemClock.elapsedRealtime() to it }
-                FaceScan(boxes.rows(), descriptor, identified.distinct())
+                FaceScan(boxes.rows(), descriptor, identified.distinct(), tracks)
             } finally {
                 for (mat in listOf(rgba, bgr, boxes, aligned, feature)) mat.release()
             }

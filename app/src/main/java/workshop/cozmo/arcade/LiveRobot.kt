@@ -24,12 +24,17 @@ import java.util.concurrent.atomic.AtomicReference
 
 internal data class Telemetry(
     val voltage: Float, val flags: Int, val x: Float, val y: Float, val heading: Float,
-    val leftWheel: Float, val rightWheel: Float, val headAngle: Float, val liftHeight: Float
+    val leftWheel: Float, val rightWheel: Float, val headAngle: Float, val liftHeight: Float,
+    val pitch: Float = 0f, val accelX: Float = 0f, val accelY: Float = 0f, val accelZ: Float = 0f,
+    val gyroX: Float = 0f, val gyroY: Float = 0f, val gyroZ: Float = 0f,
+    val cliffRaw: List<Int> = emptyList(), val touch: Int = 0, val poseFrame: Int = 0
 ) {
     val onCharger get() = flags and 0x1000 != 0
     val unsafe get() = flags and 0x4028 != 0
     val blocked get() = onCharger || unsafe
     val pickedUp get() = flags and 8 != 0
+    val cliff get() = flags and 0x4000 != 0
+    val falling get() = flags and 0x20 != 0
     val charging get() = flags and 0x2000 != 0
 }
 
@@ -55,6 +60,9 @@ internal class LiveRobot(
     private val desiredFace = AtomicReference(Mood.HAPPY)
     private val colors = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     private val vision = FastVision(scope, context)
+    val cubeVision get() = vision.cubes
+    private val cubeTypes = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    fun cubeType(id: Int) = cubeTypes[id]
     val familiarFaces get() = vision.people
     val sceneLabels get() = vision.labels
     @Volatile private var running = false
@@ -64,6 +72,8 @@ internal class LiveRobot(
     var status by mutableStateOf("Disconnected")
         private set
     var connected by mutableStateOf(false)
+        private set
+    @Volatile var telemetryAt: Long = 0L
         private set
     var telemetry by mutableStateOf<Telemetry?>(null)
         private set
@@ -114,6 +124,9 @@ internal class LiveRobot(
                 motorReady = false
                 connected = false
                 telemetry = null
+                telemetryAt = 0L
+                cameraCalibration = null
+                cubeMotion = null
                 image = null
                 audioFramesPlayed = 0
                 cubeLightAcknowledgements = 0
@@ -133,6 +146,15 @@ internal class LiveRobot(
         }
     }
 
+    var cameraCalibration by mutableStateOf<CameraCalibration?>(null)
+        private set
+    var cubeMotion by mutableStateOf<CubeMotion?>(null)
+        private set
+    var delocalizedAt by mutableStateOf(0L)
+        private set
+    var pokedAt by mutableStateOf(0L)
+        private set
+
     fun discoverCubes() {
         if (!connected) return
         offer(0x0a, byteArrayOf(1))
@@ -149,14 +171,20 @@ internal class LiveRobot(
         job?.invokeOnCompletion { vision.close(); scope.cancel() } ?: run { vision.close(); scope.cancel() }
     }
 
+    @Volatile private var controlEnabled = true
+    fun enableControl(enabled: Boolean) {
+        controlEnabled = enabled
+        if (!enabled) quiesce()
+    }
+
     fun drive(forward: Int, turn: Int) {
-        if (!motorReady) return
+        if (!controlEnabled || !motorReady) return
         drive.set(Drive(forward.coerceIn(-1, 1), turn.coerceIn(-1, 1), now() + 225))
     }
 
     fun leaveCharger() {
         val state = telemetry ?: return
-        if (!connected || !state.onCharger || state.unsafe) return
+        if (!controlEnabled || !connected || !state.onCharger || state.unsafe) return
         drive.set(Drive(1, 0, now() + 3600, chargerOrigin = state.x to state.y))
     }
 
@@ -181,10 +209,10 @@ internal class LiveRobot(
     }
 
     fun setHead(angle: Float) = position(0x37, angle.coerceIn(-0.2f, 0.65f))
-    fun setLift(height: Float) = position(0x36, height.coerceIn(32f, 65f))
+    fun setLift(height: Float) = position(0x36, height.coerceIn(32f, 92f))
 
     private fun position(id: Int, goal: Float) {
-        if (motorReady) offer(id, little(17).putFloat(goal).putFloat(1.5f).putFloat(8f)
+        if (controlEnabled && motorReady) offer(id, little(17).putFloat(goal).putFloat(1.5f).putFloat(8f)
             .putFloat(0f).put(0).array())
     }
 
@@ -192,6 +220,14 @@ internal class LiveRobot(
         if (!connected) return
         desiredFace.set(mood)
         val face = encodeFace(mood)
+        if (face.size <= 188) offer(0x97, little(face.size + 2).putShort(face.size.toShort()).put(face).array())
+    }
+
+    fun faceFrame(mood: Mood, gaze: Float, openness: Float) {
+        if (!connected) return
+        val offset = (gaze.coerceIn(-1f, 1f) * 7).toInt()
+        val open = openness.coerceIn(0.1f, 1.3f)
+        val face = encodeFacePixels { x, y -> mood.lit(x - offset, (15 + (y - 15) / open).toInt()) }
         if (face.size <= 188) offer(0x97, little(face.size + 2).putShort(face.size.toShort()).put(face).array())
     }
 
@@ -204,8 +240,11 @@ internal class LiveRobot(
     fun playCue(cue: SoundCue) = speakSamples(cue.frames())
 
     fun speakSamples(frames: List<ByteArray>) {
-        if (!connected) return
+        if (!connected || !controlEnabled) return
         audio.set(frames.iterator())
+    }
+    fun safetySound(frames: List<ByteArray>) {
+        if (connected) audio.set(frames.iterator())
     }
 
     fun lightCube(index: Int, rgb: Int) {
@@ -219,6 +258,7 @@ internal class LiveRobot(
     }
 
     private fun offer(id: Int, data: ByteArray = byteArrayOf()) {
+        if (id == 0x97) commands.removeIf { it.id == 0x97 }
         if (commands.size < 60) commands.add(Command(id, data))
     }
 
@@ -297,6 +337,7 @@ internal class LiveRobot(
                         offer(0x4c, byteArrayOf(1, 4))
                         offer(0x66, byteArrayOf(0))
                     }
+                    offer(0x81, little(12).putInt(0x80000001.toInt()).putInt(1).put(0).put(0).putShort(0).array())
                     offer(0x9f)
                     express(Mood.HAPPY)
                 }
@@ -304,8 +345,13 @@ internal class LiveRobot(
                     val state = packet.data.reader()
                     telemetry = Telemetry(state.getFloat(72), state.getInt(76), state.getFloat(12),
                         state.getFloat(16), state.getFloat(24), state.getFloat(32), state.getFloat(36),
-                        state.getFloat(40), state.getFloat(44))
+                        state.getFloat(40), state.getFloat(44), state.getFloat(28),
+                        state.getFloat(48), state.getFloat(52), state.getFloat(56),
+                        state.getFloat(60), state.getFloat(64), state.getFloat(68),
+                        (0..3).map { state.getShort(80 + it * 2).toInt() and 65535 },
+                        state.getShort(88).toInt() and 65535, state.getInt(4))
                     lastState = now()
+                    telemetryAt = lastState
                     status = firmware
                     if (propSlots) {
                         val active = state.getInt(76) and 0x10 != 0
@@ -324,6 +370,8 @@ internal class LiveRobot(
                 packet.id == 0xf1 && packet.data.size >= 12 -> audioFramesPlayed = packet.data.reader().getInt(8)
                 packet.id == 0xf2 && firmware.isNotEmpty() -> camera.append(packet.data)?.let {
                     image = it
+                    vision.calibration = cameraCalibration
+                    vision.idsByType = cubeTypes.entries.associate { (id, type) -> type to id }
                     vision.offer(it)
                 }
                 packet.id == 0xcd && packet.data.size >= 12 -> {
@@ -333,6 +381,10 @@ internal class LiveRobot(
                     val operation = data.u8()
                     val result = data.u8()
                     val size = data.u16()
+                    if (tag == 0x80000001.toInt() && operation == 0 && result == 0 && size == 56 && data.remaining() == 56) {
+                        val values = FloatArray(14) { data.float }
+                        CameraCalibration.fromFactory(values)?.let { cameraCalibration = it }
+                    }
                     if (tag == 0x00197000 && operation == 0 && result == 0 && size == 28 && data.remaining() == 28) {
                         data.position(12 + 16)
                         repeat(3) { slot -> data.int.takeIf { it != 0 }?.let { savedCubes[it] = slot } }
@@ -356,13 +408,26 @@ internal class LiveRobot(
                     val factoryId = objectData.int
                     val type = objectData.int
                     if (type in 1..3) {
+                        cubeTypes[id] = type
                         cubeIds = if (objectData.u8() != 0) (cubeIds + id).distinct().take(3) else cubeIds - id
                         if (id !in cubeIds) {
                             devices.remove(factoryId)
                             colors.remove(id)
+                            cubeTypes.remove(id)
                         }
                     }
                 }
+                packet.id == 0xb4 && packet.data.size == 21 -> {
+                    val d = packet.data.reader(); d.int
+                    val id = d.int
+                    cubeMotion = CubeMotion(id, true, d.float, d.float, d.float, now())
+                }
+                packet.id == 0xb5 && packet.data.size == 8 -> {
+                    val id = packet.data.reader().getInt(4)
+                    cubeMotion = CubeMotion(id, false, 0f, 0f, 0f, now())
+                }
+                packet.id == 0xc2 -> delocalizedAt = now()
+                packet.id == 0xc3 -> pokedAt = now()
                 packet.id == 0xb9 && packet.kind == 4 && packet.data.size == 10 -> {
                     val data = packet.data.reader()
                     val time = data.int
@@ -414,12 +479,12 @@ internal class LiveRobot(
                 }
                 val state = telemetry
                 val validState = lastState > 0 && time - lastState < 300 && state?.unsafe == false
-                motorReady = validState && state?.onCharger == false
+                motorReady = controlEnabled && validState && state?.onCharger == false
                 val request = drive.get()
                 val departure = request?.chargerOrigin
                 val withinDeparture = departure != null && state != null &&
                     kotlin.math.hypot(state.x - departure.first, state.y - departure.second) < 78f
-                val shouldDrive = validState && request != null && request.until > time &&
+                val shouldDrive = controlEnabled && validState && request != null && request.until > time &&
                     (if (departure != null) withinDeparture else state?.onCharger == false)
                 val poseInterrupted = !motorReady && pending?.command?.id in setOf(0x36, 0x37)
                 if (!motorReady) commands.removeIf { it.id in setOf(0x36, 0x37) }

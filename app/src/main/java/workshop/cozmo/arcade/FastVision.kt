@@ -17,11 +17,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-internal data class Detection(val faces: Int = 0, val markers: Set<Int> = emptySet(), val tower: List<Int> = emptyList(), val familiar: List<String> = emptyList(), val measuredAt: Long = 0L) {
+internal data class Detection(val faces: Int = 0, val markers: Set<Int> = emptySet(), val tower: List<Int> = emptyList(), val familiar: List<String> = emptyList(), val measuredAt: Long = 0L, val tracks: List<FaceTrack> = emptyList(), val abruptChange: Boolean = false) {
     val fresh get() = SystemClock.elapsedRealtime() - measuredAt <= 650
 }
 
 internal class FastVision(private val scope: CoroutineScope, context: Context?) {
+    val cubes = context?.let(::CubeVision)
+    @Volatile var calibration: CameraCalibration? = null
+    @Volatile var idsByType: Map<Int, Int> = emptyMap()
     val people = context?.let(::FamiliarFaces)
     private val labeler = context?.let { lazy { ImageLabeling.getClient(
         ImageLabelerOptions.Builder().setConfidenceThreshold(0.65f).build()) } }
@@ -31,6 +34,7 @@ internal class FastVision(private val scope: CoroutineScope, context: Context?) 
         private set
     private var worker: Job? = null
     private var last = 0L
+    private val motion = MotionMonitor()
     var result by mutableStateOf(Detection())
         private set
 
@@ -39,6 +43,8 @@ internal class FastVision(private val scope: CoroutineScope, context: Context?) 
         if (worker?.isCompleted == false || time - last < 180) return
         last = time
         worker = scope.launch {
+            motion.offer(bitmap)
+            cubes?.scan(bitmap, calibration, idsByType)
             val width = bitmap.width
             val height = bitmap.height
             val pixels = IntArray(width * height)
@@ -54,18 +60,23 @@ internal class FastVision(private val scope: CoroutineScope, context: Context?) 
             val markers = positioned.map { it.first }.toSet()
             val tower = positioned.filter { it.first in 1..3 }.sortedByDescending { it.second }.map { it.first - 1 }
             val recognized = if (people?.needed == true) people.scan(bitmap) else null
+            var tracks = recognized?.tracks.orEmpty()
             val faces = recognized?.count ?: runCatching {
                 val faceWidth = 160
                 val faceHeight = 120
                 val scaled = Bitmap.createScaledBitmap(bitmap, faceWidth, faceHeight, true)
                 val frame = scaled.copy(Bitmap.Config.RGB_565, false)
-                val count = FaceDetector(faceWidth, faceHeight, 4)
-                    .findFaces(frame, arrayOfNulls<FaceDetector.Face>(4))
+                val detected = arrayOfNulls<FaceDetector.Face>(4)
+                val count = FaceDetector(faceWidth, faceHeight, 4).findFaces(frame, detected)
+                tracks = detected.filterNotNull().map { face ->
+                    val middle = android.graphics.PointF(); face.getMidPoint(middle)
+                    FaceTrack(middle.x / faceWidth, middle.y / faceHeight, face.eyesDistance() * 2 / faceWidth)
+                }
                 frame.recycle()
                 if (scaled !== bitmap) scaled.recycle()
                 count
             }.getOrDefault(0)
-            result = Detection(faces, markers, tower, recognized?.names.orEmpty(), time)
+            result = Detection(faces, markers, tower, recognized?.names.orEmpty(), time, tracks, motion.abruptChange)
             if (labeler != null && !labelling && time - labelTime >= 1300) {
                 labelTime = time
                 labelling = true
@@ -87,6 +98,7 @@ internal class FastVision(private val scope: CoroutineScope, context: Context?) 
         labelTime = 0L
         labels = emptyList()
         people?.clearFrame()
+        cubes?.invalidate()
         result = Detection()
     }
 }

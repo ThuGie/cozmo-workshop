@@ -1,0 +1,781 @@
+{
+  "actions": [
+    {
+      "actionId": "RepairHead",
+      "repairDelta": 0.33,
+      "energyDelta": 0,
+      "playDelta": 0,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "RepairLift",
+      "repairDelta": 0.33,
+      "energyDelta": 0,
+      "playDelta": 0,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "RepairTreads",
+      "repairDelta": 0.33,
+      "energyDelta": 0,
+      "playDelta": 0,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "Feed",
+      "repairDelta": 0.001,
+      "energyDelta": 0.33,
+      "playDelta": 0,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "KeepAwayWin",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.75,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "KeepAwayLose",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.75,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "MemoryMatchWin",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.75,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "MemoryMatchLose",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.75,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "QuickTapWin",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.75,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "QuickTapLose",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.75,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "CozmoSings",
+      "repairDelta": 0,
+      "energyDelta": -0.001,
+      "playDelta": 0.05,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "DizzyHard",
+      "repairDelta": -0.1,
+      "energyDelta": -0.001,
+      "playDelta": -0.1,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "DizzyMedium",
+      "repairDelta": -0.05,
+      "energyDelta": -0.001,
+      "playDelta": -0.05,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "DizzySoft",
+      "repairDelta": -0.025,
+      "energyDelta": -0.001,
+      "playDelta": 0,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "Fall",
+      "repairDelta": -0.15,
+      "energyDelta": -0.001,
+      "playDelta": -0.1,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "FistBump",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.25,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "FistBump_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.35,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "GatherCubes",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.2,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "GuardDogLose",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.5,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "GuardDogWin",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.5,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "GuardDogNoInteraction",
+      "repairDelta": 0,
+      "energyDelta": -0.001,
+      "playDelta": 0,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "HiccupsEndBad",
+      "repairDelta": 0,
+      "energyDelta": -0.001,
+      "playDelta": 0,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "HiccupsEndGood",
+      "repairDelta": 0.001,
+      "energyDelta": 0,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "IndividualHiccup",
+      "repairDelta": 0,
+      "energyDelta": 0,
+      "playDelta": 0,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "KnockDownCubes",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.2,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "KnockDownCubes_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.35,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PeekAboo",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.25,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "PeekAboo_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.5,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PickupCube",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.15,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PickupCube_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.25,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PopAWheelie",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.2,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "PopAWheelie_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.25,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "Pounce",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.2,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "Pounce_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.35,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PyramidCompleted",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.25,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "PyramidCompleted_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.5,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "RollACube",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.15,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "RollACube_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.25,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "SayName",
+      "repairDelta": 0,
+      "energyDelta": -0.001,
+      "playDelta": 0.05,
+      "cooldownSecs": 60,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "StackCube",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.15,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "StackCube_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.25,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "Workout",
+      "repairDelta": 0.05,
+      "energyDelta": -0.01,
+      "playDelta": 0.2,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 1
+    },
+    {
+      "actionId": "Workout_Sparked",
+      "repairDelta": 0.05,
+      "energyDelta": -0.01,
+      "playDelta": 0.35,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "SeeFace",
+      "repairDelta": 0,
+      "energyDelta": -0.001,
+      "playDelta": 0.05,
+      "cooldownSecs": 60,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PlacedOnSide",
+      "repairDelta": 0,
+      "energyDelta": -0.001,
+      "playDelta": -0.03,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "BoredOnSide",
+      "repairDelta": 0,
+      "energyDelta": -0.001,
+      "playDelta": -0.05,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "Laser_Sparked",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.5,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "CubeMixup",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "TreasureTrail",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "Roboshambo",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "TwistTapRoll",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "CubeTennis",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "TidalTap",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "StareOff",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "DadJokesBadJokes",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "CubeBlaster",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "NumberTap",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "JackpotBot",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "ColorShuffle",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "ForYouMom",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "ComposeWithCozmo",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PoetryJam",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "CozmosGarden",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "Constellations",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "GuessTheNumber",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "WakeUpCozmo",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PaddleBall",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "DrivingInCircles",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PotOGoldDetector",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "ComplimentGenerator",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "RemoteControlRacer",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "ShakeIt",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "PuttPutt",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "ValentinesCozmogram",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "LaserSmile",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "FireTruckAlarm",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "MagicFortuneTeller",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "LightShow",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "CubeWhack",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "TinyOrchestra",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "HotPotato",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "BlasterTag",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "FireTruckAlarm",
+      "repairDelta": 0.001,
+      "energyDelta": -0.001,
+      "playDelta": 0.3,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "CozmoSingsCompleted_Sparked",
+      "repairDelta": 0,
+      "energyDelta": -0.001,
+      "playDelta": 0.05,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    },
+    {
+      "actionId": "CozmoPerformsComplete",
+      "repairDelta": 0,
+      "energyDelta": -0.001,
+      "playDelta": 0.1,
+      "cooldownSecs": 0,
+      "freeplaySparksRewardWeight": 0
+    }
+  ],
+  "decay": {
+    "ConnectedDecayRatesRepair": [
+      {
+        "Threshold": 0.6,
+        "DecayPerMinute": 0.0007
+      },
+      {
+        "Threshold": 0.3,
+        "DecayPerMinute": 0.0006
+      },
+      {
+        "Threshold": 0.03,
+        "DecayPerMinute": 0.0005
+      }
+    ],
+    "ConnectedDecayRatesEnergy": [
+      {
+        "Threshold": 0.6,
+        "DecayPerMinute": 0.005
+      },
+      {
+        "Threshold": 0.3,
+        "DecayPerMinute": 0.004
+      },
+      {
+        "Threshold": 0.03,
+        "DecayPerMinute": 0.003
+      }
+    ],
+    "ConnectedDecayRatesPlay": [
+      {
+        "Threshold": 0.5,
+        "DecayPerMinute": 0.014
+      },
+      {
+        "Threshold": 0.2,
+        "DecayPerMinute": 0.013
+      },
+      {
+        "Threshold": 0.03,
+        "DecayPerMinute": 0.012
+      }
+    ],
+    "UnconnectedDecayRatesRepair": [
+      {
+        "Threshold": 0.6,
+        "DecayPerMinute": 1.35e-05
+      },
+      {
+        "Threshold": 0.3,
+        "DecayPerMinute": 5e-06
+      }
+    ],
+    "UnconnectedDecayRatesEnergy": [
+      {
+        "Threshold": 0.6,
+        "DecayPerMinute": 2e-05
+      },
+      {
+        "Threshold": 0.3,
+        "DecayPerMinute": 9e-06
+      }
+    ],
+    "UnconnectedDecayRatesPlay": [
+      {
+        "Threshold": 0.5,
+        "DecayPerMinute": 2.3e-05
+      },
+      {
+        "Threshold": 0.2,
+        "DecayPerMinute": 2e-05
+      }
+    ]
+  },
+  "defaultUnlocks": [
+    "MeetCozmoGame",
+    "DroneModeGame",
+    "CozmoSaysGame",
+    "QuickTapGame",
+    "KeepawayGame",
+    "MemoryMatchGame",
+    "PickupCube",
+    "RollCube",
+    "StackTwoCubes",
+    "KnockOverThreeCubeStack",
+    "PounceOnMotionAction",
+    "CozmoSings",
+    "Singing_YankeeDoodle",
+    "Singing_FrereJacques",
+    "Singing_LondonBridge",
+    "Singing_Sakura",
+    "Singing_MussIDenn",
+    "Singing_TwinkleTwinkle",
+    "Singing_MaryHadALittleLamb",
+    "Singing_RowYourBoat",
+    "CozmoPerforms"
+  ]
+}

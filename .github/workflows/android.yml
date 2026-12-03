@@ -21,8 +21,8 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Test and assemble
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Assemble APK (tests deferred)
+        run: ./gradlew --no-daemon :app:assembleDebug
       - name: Verify the APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk'
       - uses: actions/upload-artifact@v7

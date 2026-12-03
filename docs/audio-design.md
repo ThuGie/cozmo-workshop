@@ -23,8 +23,7 @@ The table covers distinct media IDs whose names in the supplied archive match ea
 
 ## Workshop implementation
 
-- **Vocal effects.** The yawn has a breathy intake, an open vowel that falls and narrows, and a breathy release. A giggle uses four short voiced bursts with pauses. Sigh, snore, grumble, gasp, babble, and whimper each have their own timing, breath, and resonances. Each has three original variants.
 - **Electronic cues.** Greetings, game results, cube events, and similar UI feedback also have original electronic motifs. The soundboard pairs every sound with a face expression. Arcade and Freeplay trigger cues from their relevant events.
 - **Audio level and timing.** Workshop levels speech, soft-limits peaks, applies the robot’s hardware volume setting, and schedules audio on a fixed cadence. On firmware 2457, a 55-frame spoken line took 1.79 seconds to send after the timing fix, down from 2.44 seconds. The robot’s playback counter confirms consumption of frames. It does not measure sound pressure or intelligibility. The chirp script can also export the exact outgoing companded frames as a local WAV. This bypasses the robot speaker and gives a comparison for separating synthesis and hardware playback.
 
-The stock samples and sound banks stay in the supplied package. The public source contains Workshop’s original synthesis and the measured characteristics above.
+The stock samples and sound banks stay in the supplied package. The public source contains the electronic chirps and the measured characteristics above. The experimental vocal effects were removed after the listening test.

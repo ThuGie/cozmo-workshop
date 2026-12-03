@@ -25,7 +25,7 @@ class TransportInstrumentation : Instrumentation() {
     private var chirps = false
     private var volume = 90
     private var relay = true
-    private var vocalOnly = false
+    private var cubes = false
     private var preview = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -38,7 +38,7 @@ class TransportInstrumentation : Instrumentation() {
         chirps = arguments?.getString("chirps") == "true"
         volume = arguments?.getString("volume")?.toIntOrNull()?.coerceIn(0, 100) ?: 90
         relay = arguments?.getString("relay") != "false"
-        vocalOnly = arguments?.getString("selection") == "Vocal"
+        cubes = arguments?.getString("cubes") == "true"
         preview = arguments?.getString("preview") == "true"
         duration = arguments?.getString("seconds")?.toIntOrNull()?.coerceIn(10, 1200) ?: 10
         start()
@@ -73,13 +73,14 @@ class TransportInstrumentation : Instrumentation() {
     }
 
     private fun verifyLiveRobot(): String {
-        val robot = if (relay) LiveRobot(targetContext, cameraEnabled = !chirps) {
+        val robot = if (relay) LiveRobot(targetContext, cameraEnabled = !(chirps || cubes)) {
             DatagramSocket().apply { connect(InetAddress.getByName("10.0.2.2"), 15551) }
-        } else LiveRobot(targetContext, targetContext.getSystemService(android.net.ConnectivityManager::class.java), cameraEnabled = !chirps)
+        } else LiveRobot(targetContext, targetContext.getSystemService(android.net.ConnectivityManager::class.java), cameraEnabled = !(chirps || cubes))
         try {
             robot.connect()
             await("physical telemetry") { robot.telemetry != null }
             if (chirps) return playAllChirps(robot)
+            if (cubes) return verifyPhysicalCubes(robot)
             await("physical camera") { robot.image != null }
             val batteryStart = checkNotNull(robot.telemetry)
             val moves = if (physicalMotion) verifyPhysicalActions(robot) else ""
@@ -110,8 +111,8 @@ class TransportInstrumentation : Instrumentation() {
     }
 
     private fun soundSelection(): List<Triple<String, Mood, List<ByteArray>>> {
-        val reactions = if (vocalOnly) emptyList() else Mood.entries.map { Triple(it.label, it, chirp(it)) }
-        return reactions + SoundCue.entries.filter { !vocalOnly || it.voice != null }
+        val reactions = Mood.entries.map { Triple(it.label, it, chirp(it)) }
+        return reactions + SoundCue.entries
             .map { Triple(it.title, it.mood, it.frames()) }
     }
 
@@ -137,6 +138,26 @@ class TransportInstrumentation : Instrumentation() {
         val count = results.count { it.endsWith(", playback reported)") }
         return "Chirp sequence complete: ${sounds.size} sounds at $volume%. $count reported playback. " +
             results.joinToString(" · ")
+    }
+
+    private fun verifyPhysicalCubes(robot: LiveRobot): String {
+        robot.discoverCubes()
+        observe(8000) { robot.cubeIds.size == 3 }
+        val count = robot.cubeIds.size
+        check(count > 0) { "No cubes connected; ${robot.discoveredCubes} advertised." }
+        val colors = listOf(0xff3d38, 0x2dff94, 0x389cff)
+        val lightAck = robot.cubeLightAcknowledgements
+        repeat(count) { index -> robot.lightCube(index, colors[index]) }
+        try {
+            val acknowledged = observe(2800) { robot.cubeLightAcknowledgements - lightAck >= count }
+            observe(10000) { robot.tap != null }
+            return "Cube check: $count connected, ${robot.discoveredCubes} advertised, " +
+                "${robot.cubeLightAcknowledgements - lightAck} LED messages acknowledged; " +
+                "all acknowledged=$acknowledged; tap received=${robot.tap != null}."
+        } finally {
+            repeat(count) { index -> robot.lightCube(index, 0) }
+            SystemClock.sleep(500)
+        }
     }
 
     private fun exportPreview(): Int {

@@ -67,6 +67,8 @@ internal class LiveRobot(
         private set
     var telemetry by mutableStateOf<Telemetry?>(null)
         private set
+    var cubeLightAcknowledgements by mutableStateOf(0)
+        private set
     var audioFramesSent by mutableStateOf(0)
         private set
     var audioFramesPlayed by mutableStateOf(0)
@@ -111,6 +113,7 @@ internal class LiveRobot(
                 telemetry = null
                 image = null
                 audioFramesPlayed = 0
+                cubeLightAcknowledgements = 0
                 audioFramesSent = 0
                 vision.clear()
                 cubeIds = emptyList()
@@ -460,7 +463,11 @@ internal class LiveRobot(
                     status = "Cozmo ended the connection."
                     break
                 }
-                if (pending?.sequence == frame.ack) pending = null
+                val sent = pending
+                if (sent != null && sent.sequence == frame.ack) {
+                    if (sent.command.id == 0x04) cubeLightAcknowledgements++
+                    pending = null
+                }
                 var incoming = frame.first
                 for (packet in frame.packets) {
                     if (packet.kind in setOf(5, 10, 11)) {

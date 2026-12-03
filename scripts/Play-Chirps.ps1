@@ -1,11 +1,11 @@
 [CmdletBinding()]
 param(
     [ValidateRange(0, 100)] [int]$Volume = 90,
-    [ValidateSet("All", "Vocal")] [string]$Selection = "All",
     [string]$Serial,
     [string]$AndroidSdk,
     [string]$PreviewPath,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$CheckCubes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -81,7 +81,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot install the chirp test APK.' }
 
     if ($PreviewPath) {
-        $summary = @(& $adb -s $Serial shell am instrument -w -e preview true -e selection $Selection workshop.cozmo.arcade.test/workshop.cozmo.arcade.TransportInstrumentation)
+        $summary = @(& $adb -s $Serial shell am instrument -w -e preview true workshop.cozmo.arcade.test/workshop.cozmo.arcade.TransportInstrumentation)
         if ($LASTEXITCODE -ne 0 -or ($summary -join [Environment]::NewLine) -notmatch 'Chirp preview saved') {
             throw 'The preview could not be generated.'
         }
@@ -93,7 +93,16 @@ try {
     }
 
     $relayArgument = $isEmulator.ToString().ToLowerInvariant()
-    $output = @(& $adb -s $Serial shell am instrument -w -e hardware true -e chirps true -e volume $Volume -e selection $Selection -e relay $relayArgument workshop.cozmo.arcade.test/workshop.cozmo.arcade.TransportInstrumentation)
+    if ($CheckCubes) {
+        $summary = @(& $adb -s $Serial shell am instrument -w -e hardware true -e cubes true -e relay $relayArgument workshop.cozmo.arcade.test/workshop.cozmo.arcade.TransportInstrumentation)
+        $summary
+        if ($LASTEXITCODE -ne 0 -or ($summary -join [Environment]::NewLine) -notmatch 'Cube check:') {
+            throw 'Cozmo did not finish the cube check.'
+        }
+        return
+    }
+
+    $output = @(& $adb -s $Serial shell am instrument -w -e hardware true -e chirps true -e volume $Volume -e relay $relayArgument workshop.cozmo.arcade.test/workshop.cozmo.arcade.TransportInstrumentation)
     $output
     if ($LASTEXITCODE -ne 0 -or ($output -join [Environment]::NewLine) -notmatch 'Chirp sequence complete') {
         throw 'Cozmo did not finish playing the chirp sequence.'

@@ -120,7 +120,12 @@ internal fun LiveExplorer(robot: LiveRobot, foreground: Boolean) {
     ) {
         Text("Explorer", fontSize = 34.sp, fontWeight = FontWeight.Black)
         Text(robot.status + (telemetry?.let { " · ${it.voltage} V" } ?: "") + " · ${robot.cubeIds.size} cubes")
-        if (telemetry?.blocked == true) Text("Movement paused. Place Cozmo on a clear, level surface.")
+        if (telemetry?.unsafe == true) Text("Movement paused. Place Cozmo on a clear, level surface.")
+        if (telemetry?.onCharger == true) {
+            OutlinedButton(enabled = foreground && !telemetry.unsafe, onClick = robot::leaveCharger) {
+                Text("Leave charger")
+            }
+        }
         CameraPanel(robot)
         DrivePad(robot, foreground && telemetry?.blocked == false)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

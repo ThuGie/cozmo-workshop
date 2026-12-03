@@ -22,8 +22,13 @@ import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicReference
 
-internal data class Telemetry(val voltage: Float, val flags: Int, val x: Float, val y: Float, val heading: Float) {
-    val blocked get() = flags and 0x5008 != 0
+internal data class Telemetry(
+    val voltage: Float, val flags: Int, val x: Float, val y: Float, val heading: Float,
+    val leftWheel: Float, val rightWheel: Float, val headAngle: Float, val liftHeight: Float
+) {
+    val onCharger get() = flags and 0x1000 != 0
+    val unsafe get() = flags and 0x4028 != 0
+    val blocked get() = onCharger || unsafe
     val pickedUp get() = flags and 8 != 0
     val charging get() = flags and 0x2000 != 0
 }
@@ -31,7 +36,10 @@ internal data class Telemetry(val voltage: Float, val flags: Int, val x: Float, 
 internal class LiveRobot(context: Context? = null, private val openSocket: () -> DatagramSocket?) : RobotSession {
     constructor(context: Context, manager: ConnectivityManager) : this(context, { openCozmoSocket(manager) })
     private data class Command(val id: Int, val payload: ByteArray)
-    private data class Drive(val forward: Int, val turn: Int, val until: Long)
+    private data class Drive(
+        val forward: Int, val turn: Int, val until: Long,
+        val chargerOrigin: Pair<Float, Float>? = null
+    )
     private data class Sent(val sequence: Int, val command: Command, val at: Long)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -53,6 +61,8 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
     var connected by mutableStateOf(false)
         private set
     var telemetry by mutableStateOf<Telemetry?>(null)
+        private set
+    var audioFramesPlayed by mutableStateOf(0)
         private set
     var image by mutableStateOf<Bitmap?>(null)
         private set
@@ -93,6 +103,7 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
                 connected = false
                 telemetry = null
                 image = null
+                audioFramesPlayed = 0
                 vision.clear()
                 cubeIds = emptyList()
                 discoveredCubes = 0
@@ -127,6 +138,12 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
         drive.set(Drive(forward.coerceIn(-1, 1), turn.coerceIn(-1, 1), now() + 225))
     }
 
+    fun leaveCharger() {
+        val state = telemetry ?: return
+        if (!connected || state.unsafe) return
+        drive.set(Drive(1, 0, now() + 3000, chargerOrigin = state.x to state.y))
+    }
+
     override fun stop() {
         drive.set(null)
         stopRequested = true
@@ -147,7 +164,7 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
 
     private fun position(id: Int, goal: Float) {
         if (motorReady) offer(id, little(17).putFloat(goal).putFloat(1.5f).putFloat(8f)
-            .putFloat(0.45f).put(0).array())
+            .putFloat(0f).put(0).array())
     }
 
     fun express(mood: Mood) {
@@ -256,7 +273,8 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
                 packet.id == 0xf0 && packet.data.size == 91 && firmware.isNotEmpty() -> {
                     val state = packet.data.reader()
                     telemetry = Telemetry(state.getFloat(72), state.getInt(76), state.getFloat(12),
-                        state.getFloat(16), state.getFloat(24))
+                        state.getFloat(16), state.getFloat(24), state.getFloat(32), state.getFloat(36),
+                        state.getFloat(40), state.getFloat(44))
                     lastState = now()
                     status = firmware
                     if (propSlots) {
@@ -273,6 +291,7 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
                         accessoryRadio = active
                     }
                 }
+                packet.id == 0xf1 && packet.data.size >= 12 -> audioFramesPlayed = packet.data.reader().getInt(8)
                 packet.id == 0xf2 && firmware.isNotEmpty() -> camera.append(packet.data)?.let {
                     image = it
                     vision.offer(it)
@@ -354,9 +373,15 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
                         lastFace = time
                     }
                 }
-                motorReady = lastState > 0 && time - lastState < 300 && telemetry?.blocked == false
+                val state = telemetry
+                val validState = lastState > 0 && time - lastState < 300 && state?.unsafe == false
+                motorReady = validState && state?.onCharger == false
                 val request = drive.get()
-                val shouldDrive = motorReady && request != null && request.until > time
+                val departure = request?.chargerOrigin
+                val withinDeparture = departure != null && state != null &&
+                    kotlin.math.hypot(state.x - departure.first, state.y - departure.second) < 52f
+                val shouldDrive = validState && request != null && request.until > time &&
+                    (if (departure != null) withinDeparture else state?.onCharger == false)
                 if (stopRequested || moving && !shouldDrive) {
                     stopRequested = false
                     moving = false

@@ -17,9 +17,15 @@ import kotlin.concurrent.thread
 class TransportInstrumentation : Instrumentation() {
     private var hardware = false
     private var duration = 10
+    private var physicalMotion = false
+    private var clearDock = false
+    private var media = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         hardware = arguments?.getString("hardware") == "true"
+        physicalMotion = arguments?.getString("motion") == "true"
+        clearDock = arguments?.getString("clearDock") == "true"
+        media = arguments?.getString("media") == "true"
         duration = arguments?.getString("seconds")?.toIntOrNull()?.coerceIn(10, 1200) ?: 10
         start()
     }
@@ -32,7 +38,7 @@ class TransportInstrumentation : Instrumentation() {
             } else {
                 verifyTransport()
                 verifyVisionModels()
-                result.putString("stream", "UDP handshake, telemetry, camera, wheel command, pickup stop, cube discovery and taps, cube lights, speaker packets, disconnect and vision model loading passed.")
+                result.putString("stream", "UDP handshake, telemetry, camera, wheel command, pickup stop, charger departure, QR vision, cube discovery and taps, cube lights, speaker packets, disconnect and vision model loading passed.")
             }
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
@@ -57,6 +63,8 @@ class TransportInstrumentation : Instrumentation() {
             robot.connect()
             await("physical telemetry") { robot.telemetry != null }
             await("physical camera") { robot.image != null }
+            val moves = if (physicalMotion) verifyPhysicalActions(robot) else ""
+            val mediaResult = if (media) verifyPhysicalMedia(robot) else ""
             val start = SystemClock.elapsedRealtime()
             var prior = robot.image
             var received = 0
@@ -70,21 +78,104 @@ class TransportInstrumentation : Instrumentation() {
                 SystemClock.sleep(10)
             }
             check(received >= duration * 5) { "Decoded too few frames: $received" }
-            return "Physical ${robot.status} · ${prior?.width}×${prior?.height} · $received camera frames in $duration s · ${robot.cubeIds.size} cubes connected · ${robot.discoveredCubes} advertised · ${robot.rememberedCubes} remembered · ${if (robot.tap == null) "no cube taps" else "cube tap received"}."
+            return "Physical ${robot.status} · ${prior?.width}×${prior?.height} · $received camera frames in $duration s · ${robot.cubeIds.size} cubes connected · ${robot.discoveredCubes} advertised · ${robot.rememberedCubes} remembered · ${if (robot.tap == null) "no cube taps" else "cube tap received"}.$moves$mediaResult"
         } catch (failure: Throwable) {
             error("${failure.message}; ${robot.status}")
         } finally { robot.close() }
+    }
+
+    private fun verifyPhysicalMedia(robot: LiveRobot): String {
+        val visionReady = observe { robot.detection.fresh }
+        val labelsReady = observe(2600) { robot.sceneLabels.isNotEmpty() }
+        lateinit var speech: OfflineSpeech
+        runOnMainSync { speech = OfflineSpeech(targetContext) }
+        val words = try {
+            SystemClock.sleep(900)
+            kotlinx.coroutines.runBlocking { speech.synthesize("Hello, I am Cozmo.", Mood.HAPPY) }
+        } finally { speech.close() }
+        val spoken = if (words.isEmpty()) "offline TTS voice did not synthesize"
+        else {
+            val before = robot.audioFramesPlayed
+            robot.speakSamples(words)
+            if (observe(3500) { robot.audioFramesPlayed - before >= minOf(3, words.size) })
+                "speech playback counter advanced" else "speech sent, playback unconfirmed"
+        }
+        return " | Live vision updates: $visionReady, scene labels received: $labelsReady, $spoken."
+    }
+
+    private fun verifyPhysicalActions(robot: LiveRobot): String {
+        val actions = mutableListOf<String>()
+        var initial = checkNotNull(robot.telemetry)
+        actions += "Battery ${"%.2f".format(initial.voltage)} V, status 0x${initial.flags.toString(16)}"
+        robot.express(Mood.HAPPY)
+        val beforeSound = robot.audioFramesPlayed
+        robot.speakChirp(Mood.HAPPY)
+        actions += "Speaker: " + if (observe { robot.audioFramesPlayed > beforeSound }) "playback counter advanced" else "command sent, playback unconfirmed"
+        robot.express(Mood.SURPRISED)
+        if ((initial.onCharger || clearDock) && !initial.unsafe) {
+            robot.leaveCharger()
+            SystemClock.sleep(3200)
+            robot.stop()
+            val end = checkNotNull(robot.telemetry)
+            val distance = kotlin.math.hypot(end.x - initial.x, end.y - initial.y)
+            actions += "Dock clearance ${"%.1f".format(distance)} mm, contacts ${if (end.onCharger) "active" else "clear"}"
+            initial = end
+        }
+        if (initial.blocked) return (actions + "Movement skipped: charger, pickup, fall, or cliff flag active.").joinToString(" | ", prefix = " | ")
+        val headGoal = if (initial.headAngle > 0.15f) -0.07f else 0.27f
+        val liftGoal = if (initial.liftHeight > 45f) 34f else 56f
+        robot.setHead(headGoal)
+        actions += "Head ${if (observe { robot.telemetry?.headAngle?.let { kotlin.math.abs(it - headGoal) < .07f } == true }) "reached target" else "target unconfirmed"}"
+        robot.setLift(liftGoal)
+        val lifted = observe { robot.telemetry?.liftHeight?.let { kotlin.math.abs(it - liftGoal) < 4f } == true }
+        actions += "Lift ${initial.liftHeight} to ${robot.telemetry?.liftHeight} mm (target $liftGoal, ${if (lifted) "confirmed" else "unconfirmed"})"
+        robot.setHead(initial.headAngle)
+        robot.setLift(initial.liftHeight)
+        SystemClock.sleep(450)
+        val before = checkNotNull(robot.telemetry)
+        if (before.blocked) return (actions + "Drive skipped: movement interlock active.").joinToString(" | ", prefix = " | ")
+        val start = SystemClock.elapsedRealtime()
+        var wheelSpeed = 0f
+        try {
+            while (SystemClock.elapsedRealtime() - start < 340 && robot.telemetry?.blocked == false) {
+                robot.drive(1, 0)
+                SystemClock.sleep(65)
+                val latest = robot.telemetry ?: break
+                wheelSpeed = maxOf(wheelSpeed, kotlin.math.abs(latest.leftWheel), kotlin.math.abs(latest.rightWheel))
+            }
+        } finally { robot.stop() }
+        val stopped = observe { robot.telemetry?.let { kotlin.math.abs(it.leftWheel) < 2 && kotlin.math.abs(it.rightWheel) < 2 } == true }
+        val after = checkNotNull(robot.telemetry)
+        val distance = kotlin.math.hypot(after.x - before.x, after.y - before.y)
+        actions += "Drive peak ${"%.1f".format(wheelSpeed)} mm/s, odometry ${"%.1f".format(distance)} mm, stop ${if (stopped) "confirmed" else "unconfirmed"}"
+        return actions.joinToString(" | ", prefix = " | ")
+    }
+
+    private fun observe(timeout: Long = 1800, condition: () -> Boolean): Boolean {
+        val end = SystemClock.elapsedRealtime() + timeout
+        while (SystemClock.elapsedRealtime() < end) {
+            if (condition()) return true
+            SystemClock.sleep(25)
+        }
+        return false
     }
 
     private fun verifyTransport() {
         val received = LinkedBlockingQueue<Int>()
         val loopback = InetAddress.getLoopbackAddress()
         val jpg = ByteArrayOutputStream().also {
-            Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 75, it)
+            val marker = com.google.zxing.qrcode.QRCodeWriter().encode("COZMO:4", com.google.zxing.BarcodeFormat.QR_CODE, 140, 140)
+            val pixels = IntArray(320 * 240) { android.graphics.Color.WHITE }
+            for (y in 0 until 140) for (x in 0 until 140) if (marker[x, y]) {
+                pixels[(y + 50) * 320 + x + 90] = android.graphics.Color.BLACK
+            }
+            val image = Bitmap.createBitmap(pixels, 320, 240, Bitmap.Config.ARGB_8888)
+            try { image.compress(Bitmap.CompressFormat.JPEG, 85, it) } finally { image.recycle() }
         }.toByteArray()
         DatagramSocket(0, loopback).use { server ->
             server.soTimeout = 100
             val pickedUp = java.util.concurrent.atomic.AtomicBoolean(false)
+            val charging = java.util.concurrent.atomic.AtomicBoolean(false)
             val robot = LiveRobot { DatagramSocket().apply { connect(loopback, server.localPort) } }
             val peer = thread(isDaemon = true, name = "Cozmo test peer") {
                 val packet = DatagramPacket(ByteArray(4096), 4096)
@@ -102,7 +193,8 @@ class TransportInstrumentation : Instrumentation() {
                         fun telemetry(): ByteArray {
                             val state = little(91)
                             state.putFloat(72, 4.0f)
-                            if (pickedUp.get()) state.putInt(76, 8)
+                            val flags = (if (pickedUp.get()) 8 else 0) or (if (charging.get()) 0x1000 else 0)
+                            state.putInt(76, flags)
                             return event(5, 0xf0, state.array())
                         }
                         when (frame.type) {
@@ -149,6 +241,7 @@ class TransportInstrumentation : Instrumentation() {
                 robot.connect()
                 await("telemetry") { robot.telemetry?.voltage == 4f }
                 await("camera") { robot.image?.width == 320 }
+                await("camera marker") { 4 in robot.detection.markers }
                 await("cube connection") { robot.cubeIds == listOf(7) }
                 await("cube tap") { robot.tap?.first == 0 }
                 robot.lightCube(0, 0x00ff00)
@@ -162,6 +255,17 @@ class TransportInstrumentation : Instrumentation() {
                 pickedUp.set(true)
                 await("pickup telemetry") { robot.telemetry?.pickedUp == true }
                 await("stop on pickup") { received.contains(Wire.STOP) }
+                pickedUp.set(false)
+                charging.set(true)
+                await("charger telemetry") { robot.telemetry?.onCharger == true }
+                received.clear()
+                robot.leaveCharger()
+                await("charger departure begins") { received.contains(Wire.WHEELS) }
+                received.clear()
+                charging.set(false)
+                await("drive continues after contacts clear") { received.contains(Wire.WHEELS) && robot.telemetry?.onCharger == false }
+                robot.stop()
+                await("departure stop") { received.contains(Wire.STOP) }
                 robot.disconnect()
                 await("disconnect") { received.contains(0x103) && !robot.connected }
             } finally { robot.close(); server.close(); peer.join(1000) }

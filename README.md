@@ -17,7 +17,7 @@ The APK uses a debug signing key. APKs from different build machines or CI runs 
 | Area | Features |
 | --- | --- |
 | Arcade | Twelve games with practice, difficulty, and personal bests. Connected sessions use real cube taps and game cues. Driving and course games use robot controls, telemetry, and [printable QR markers](course-markers.html). |
-| Explorer | Live camera, battery voltage and cube status, hold-to-drive steering, head and lift controls, and a Stop control. |
+| Explorer | Live camera, battery voltage and cube status, hold-to-drive steering, head and lift controls, a bounded Leave charger action, and a Stop control. |
 | Companion | Happy, sad, angry, surprised, sleepy, curious, and excited OLED expressions, with blinking and matching chirps. Chat or ask Cozmo to repeat your words. Word playback uses an installed offline Android voice and sends audio to the robot. |
 | Vision | Face detection, optional local profiles for familiar faces, QR course markers, and broad scene labels. Labels describe the image as a whole. Face profiles store descriptors locally and can be removed in Companion. |
 | Play and care | Scripted Freeplay reacts to charging, pickup, and familiar faces. The care station offers a cube treat activity and a status checkup. Robot Lab saves and plays short programs with waits, cube events, lights, gestures, and expressions. |
@@ -36,9 +36,9 @@ Captured on the Android emulator. The arcade and Explorer screenshots show Demo 
 
 ## Verification and compatibility
 
-- **Physical Cozmo firmware 2457:** Direct protocol handshake, telemetry, and camera verified via a PC Wi-Fi relay to the Android emulator. The app decoded 438 frames at 320×240 during a 30-second run. The robot reported an active accessory radio and three remembered cube IDs, with no live cube advertisements during the test. This test kept the motors idle.
+- **Physical Cozmo firmware 2457:** Direct protocol handshake, telemetry, and camera verified via a PC Wi-Fi relay to the Android emulator. The app decoded 438 frames at 320×240 during a 30-second run. The robot reported an active accessory radio and three remembered cube IDs, with no live cube advertisements during the test. In later tests, wheel telemetry showed a 24 mm/s peak, 6 mm of forward odometry, and a stop. The head reached its target. The charger contacts cleared, then further departure stopped when a movement interlock activated. The lift target remains unverified. A synthesized sentence advanced the physical speaker playback counter, and live camera frames produced scene labels.
 - **Emulator peer:** Exercised the Android UDP client through handshake, image assembly, telemetry, wheel output, stop on pickup, cube discovery and tap events, LED and speaker packets, and disconnect. Confirmed both face models load and accept a frame.
-- **Pending physical checks:** Phone-native Wi-Fi pairing, physical motion and stop distances, cube taps and LEDs, robot speaker intelligibility, and end-to-end play on a full physical course. Face matching accuracy and local model response times need tests on real inputs. Stock app progress, animation assets, and the original Code Lab project format are separate from Workshop.
+- **Pending physical checks:** Phone-native Wi-Fi pairing, lift positioning, distance to fully leave the charger, cube taps and LEDs, robot speaker intelligibility, and end-to-end play on a full physical course. Face matching accuracy and local model response times need tests on real inputs. Stock app progress, animation assets, and the original Code Lab project format are separate from Workshop.
 
 ## Build from source
 

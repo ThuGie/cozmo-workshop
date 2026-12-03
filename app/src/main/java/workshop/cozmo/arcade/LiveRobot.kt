@@ -81,6 +81,10 @@ internal class LiveRobot(
         private set
     var cubeIds by mutableStateOf<List<Int>>(emptyList())
         private set
+    var tapEvents by mutableStateOf(0)
+        private set
+    var tapIntensity by mutableStateOf<Int?>(null)
+        private set
     var tap by mutableStateOf<Pair<Int, Long>?>(null)
         private set
     override val capabilities get() = if (connected) setOf("Camera", "Telemetry", "Face", "Audio", "Cubes") else emptySet()
@@ -121,6 +125,8 @@ internal class LiveRobot(
                 rememberedCubes = 0
                 colors.clear()
                 tap = null
+                tapEvents = 0
+                tapIntensity = null
                 drive.set(null)
                 audio.set(null)
                 commands.clear()
@@ -241,6 +247,7 @@ internal class LiveRobot(
         val waiting = mutableMapOf<Int, WirePacket>()
         val devices = mutableMapOf<Int, Long>()
         val seenCubes = mutableSetOf<Int>()
+        val lastTapTimes = mutableMapOf<Int, Int>()
         val savedCubes = mutableMapOf<Int, Int>()
 
         fun connectCube(factoryId: Int, slot: Int) {
@@ -352,9 +359,18 @@ internal class LiveRobot(
                         }
                     }
                 }
-                packet.id == 0xb9 && packet.data.size >= 10 -> {
-                    val index = cubeIds.indexOf(packet.data.reader().getInt(4))
-                    if (index >= 0) tap = index to SystemClock.elapsedRealtimeNanos()
+                packet.id == 0xb9 && packet.kind == 4 && packet.data.size == 10 -> {
+                    val data = packet.data.reader()
+                    val time = data.int
+                    val id = data.int
+                    data.u8()
+                    val intensity = data.u8()
+                    val index = cubeIds.indexOf(id)
+                    if (index >= 0 && lastTapTimes.put(id, time) != time) {
+                        tapIntensity = intensity
+                        tap = index to SystemClock.elapsedRealtimeNanos()
+                        tapEvents++
+                    }
                 }
             }
         }

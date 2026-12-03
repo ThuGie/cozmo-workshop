@@ -145,15 +145,21 @@ class TransportInstrumentation : Instrumentation() {
         observe(8000) { robot.cubeIds.size == 3 }
         val count = robot.cubeIds.size
         check(count > 0) { "No cubes connected; ${robot.discoveredCubes} advertised." }
+        val connectionEvents = robot.tapEvents
+        SystemClock.sleep(3500)
+        val idleEvents = robot.tapEvents - connectionEvents
         val colors = listOf(0xff3d38, 0x2dff94, 0x389cff)
         val lightAck = robot.cubeLightAcknowledgements
         repeat(count) { index -> robot.lightCube(index, colors[index]) }
         try {
             val acknowledged = observe(2800) { robot.cubeLightAcknowledgements - lightAck >= count }
-            observe(10000) { robot.tap != null }
+            val eventsAtLights = robot.tapEvents
+            SystemClock.sleep(5000)
+            val activeEvents = robot.tapEvents - eventsAtLights
             return "Cube check: $count connected, ${robot.discoveredCubes} advertised, " +
-                "${robot.cubeLightAcknowledgements - lightAck} LED messages acknowledged; " +
-                "all acknowledged=$acknowledged; tap received=${robot.tap != null}."
+                "${robot.cubeLightAcknowledgements - lightAck} LED messages acknowledged; all acknowledged=$acknowledged. " +
+                "Reported tap events: $connectionEvents during connection, $idleEvents while idle, $activeEvents after LED acknowledgement." +
+                (robot.tapIntensity?.let { " Last intensity: $it." } ?: "")
         } finally {
             repeat(count) { index -> robot.lightCube(index, 0) }
             SystemClock.sleep(500)

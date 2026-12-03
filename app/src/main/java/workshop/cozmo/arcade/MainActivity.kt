@@ -304,6 +304,14 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
     LaunchedEffect(live?.tap) {
         live?.tap?.first?.let { cube -> if (round != null && ready && (game != Game.DASH || dashArmed)) update { round.tap(cube) } }
     }
+    LaunchedEffect(live, round, round?.round, round?.done) {
+        if (live != null && round != null && !muted && round.feedback.isNotBlank()) {
+            val positive = round.feedback in setOf("Clean hit!", "On beat!", "Lock opened!", "You got him!",
+                "Marker found!", "Clean lift!", "Bay reached!", "Delivery complete!", "Tower verified!",
+                "Course cleared!", "Course checkpoint!", "Great performance!")
+            live.playCue(if (round.done && round.score == 0) SoundCue.MISS else if (positive) SoundCue.WIN else SoundCue.MISS)
+        }
+    }
     val roverStart = remember(round) { live?.telemetry }
     LaunchedEffect(live, round, round?.round, round?.done, ready, foreground, dashArmed) {
         if (live != null && round != null && !round.done && ready && foreground && game == Game.DASH && dashArmed) {
@@ -624,6 +632,7 @@ private fun Companion(
     }
     DisposableEffect(speech) { onDispose { speech.close(); live?.stop() } }
     var expression by remember { mutableStateOf(Mood.HAPPY) }
+    var soundboard by remember { mutableStateOf(false) }
     val prefs = LocalContext.current.getSharedPreferences("workshop", 0)
     val steps = remember { mutableStateListOf<Gesture>().apply {
         prefs.getString("routine", "").orEmpty().split(",").mapNotNull { name ->
@@ -649,6 +658,13 @@ private fun Companion(
         expression = reaction.first
         response = CompanionReply(reaction.second, reaction.first.label)
         live?.express(expression)
+        if (!muted && noticed == null) {
+            live?.playCue(when {
+                lifted == true -> SoundCue.PICKED_UP
+                charging == true -> SoundCue.CHARGING
+                else -> SoundCue.THINKING
+            })
+        }
         if (!muted && noticed != null && lifted != true && charging != true) {
             val words = speech.synthesize(reaction.second, expression)
             if (words.isEmpty()) live?.speakChirp(expression) else live?.speakSamples(words)
@@ -684,6 +700,20 @@ private fun Companion(
             }
         }
         if (live != null) {
+            OutlinedButton(onClick = { soundboard = !soundboard }) {
+                Text(if (soundboard) "Close soundboard" else "Soundboard")
+            }
+            if (soundboard) SoundCue.entries.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { cue ->
+                        OutlinedButton(enabled = !muted && live.connected, onClick = {
+                            expression = cue.mood
+                            live.express(cue.mood)
+                            live.playCue(cue)
+                        }) { Text(cue.title) }
+                    }
+                }
+            }
             val state = live.telemetry
             Text(when {
                 state?.pickedUp == true -> "Picked up"

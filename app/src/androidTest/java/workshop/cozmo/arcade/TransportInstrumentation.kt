@@ -22,6 +22,9 @@ class TransportInstrumentation : Instrumentation() {
     private var media = false
     private var demo = false
     private var snapshot = false
+    private var chirps = false
+    private var volume = 90
+    private var relay = true
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         hardware = arguments?.getString("hardware") == "true"
@@ -30,6 +33,9 @@ class TransportInstrumentation : Instrumentation() {
         media = arguments?.getString("media") == "true"
         demo = arguments?.getString("demo") == "true"
         snapshot = arguments?.getString("snapshot") == "true"
+        chirps = arguments?.getString("chirps") == "true"
+        volume = arguments?.getString("volume")?.toIntOrNull()?.coerceIn(0, 100) ?: 90
+        relay = arguments?.getString("relay") != "false"
         duration = arguments?.getString("seconds")?.toIntOrNull()?.coerceIn(10, 1200) ?: 10
         start()
     }
@@ -60,12 +66,13 @@ class TransportInstrumentation : Instrumentation() {
     }
 
     private fun verifyLiveRobot(): String {
-        val robot = LiveRobot(targetContext) {
+        val robot = if (relay) LiveRobot(targetContext) {
             DatagramSocket().apply { connect(InetAddress.getByName("10.0.2.2"), 15551) }
-        }
+        } else LiveRobot(targetContext, targetContext.getSystemService(android.net.ConnectivityManager::class.java))
         try {
             robot.connect()
             await("physical telemetry") { robot.telemetry != null }
+            if (chirps) return playAllChirps(robot)
             await("physical camera") { robot.image != null }
             val batteryStart = checkNotNull(robot.telemetry)
             val moves = if (physicalMotion) verifyPhysicalActions(robot) else ""
@@ -95,8 +102,30 @@ class TransportInstrumentation : Instrumentation() {
         } finally { robot.close() }
     }
 
+    private fun playAllChirps(robot: LiveRobot): String {
+        val sounds = Mood.entries.map { Triple(it.label, it, chirp(it)) } +
+            SoundCue.entries.map { Triple(it.title, it.mood, it.frames()) }
+        robot.setSpeakerVolume(volume)
+        SystemClock.sleep(350)
+        val results = mutableListOf<String>()
+        for ((name, mood, frames) in sounds) {
+            check(robot.connected) { "Robot disconnected before $name" }
+            robot.express(mood)
+            val sent = robot.audioFramesSent
+            val played = robot.audioFramesPlayed
+            robot.speakSamples(frames)
+            check(observe(3000) { robot.audioFramesSent - sent == frames.size }) { "$name did not finish sending" }
+            val confirmed = observe(1000) { robot.audioFramesPlayed - played >= frames.size - 1 }
+            results += "$name (${frames.size} frames${if (confirmed) ", playback reported" else ", playback unconfirmed"})"
+            SystemClock.sleep(350)
+        }
+        val count = results.count { it.endsWith(", playback reported)") }
+        return "Chirp sequence complete: ${sounds.size} sounds at $volume%. $count reported playback. " +
+            results.joinToString(" · ")
+    }
+
     private fun verifyPhysicalMedia(robot: LiveRobot): String {
-        robot.setSpeakerVolume(90)
+        robot.setSpeakerVolume(100)
         val visionReady = observe { robot.detection.fresh }
         val labelsReady = observe(2600) { robot.sceneLabels.isNotEmpty() }
         lateinit var speech: OfflineSpeech
@@ -105,16 +134,19 @@ class TransportInstrumentation : Instrumentation() {
             SystemClock.sleep(900)
             kotlinx.coroutines.runBlocking { speech.synthesize("Hello, I am Cozmo.", Mood.HAPPY) }
         } finally { speech.close() }
-        robot.speakChirp(Mood.HAPPY)
-        SystemClock.sleep(650)
-        robot.speakChirp(Mood.CURIOUS)
-        SystemClock.sleep(650)
+        robot.playCue(SoundCue.GREETING)
+        SystemClock.sleep(700)
+        robot.playCue(SoundCue.WIN)
+        SystemClock.sleep(700)
         val spoken = if (words.isEmpty()) "offline TTS voice did not synthesize"
         else {
             val before = robot.audioFramesPlayed
+            val sent = robot.audioFramesSent
+            val started = SystemClock.elapsedRealtime()
             robot.speakSamples(words)
-            if (observe(3500) { robot.audioFramesPlayed - before >= minOf(3, words.size) })
-                "speech playback counter advanced" else "speech sent, playback unconfirmed"
+            val finished = observe(5500) { robot.audioFramesSent - sent >= words.size && robot.audioFramesPlayed - before >= words.size - 2 }
+            val elapsed = SystemClock.elapsedRealtime() - started
+            "speech ${robot.audioFramesSent - sent}/${words.size} frames sent; ${robot.audioFramesPlayed - before} playback ticks in ${elapsed} ms; complete=$finished"
         }
         return " | Live vision updates: $visionReady, scene labels received: $labelsReady, $spoken."
     }

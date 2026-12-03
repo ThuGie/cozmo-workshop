@@ -62,6 +62,8 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
         private set
     var telemetry by mutableStateOf<Telemetry?>(null)
         private set
+    var audioFramesSent by mutableStateOf(0)
+        private set
     var audioFramesPlayed by mutableStateOf(0)
         private set
     var image by mutableStateOf<Bitmap?>(null)
@@ -104,6 +106,7 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
                 telemetry = null
                 image = null
                 audioFramesPlayed = 0
+                audioFramesSent = 0
                 vision.clear()
                 cubeIds = emptyList()
                 discoveredCubes = 0
@@ -180,6 +183,8 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
 
     fun speakChirp(mood: Mood) = speakSamples(chirp(mood))
 
+    fun playCue(cue: SoundCue) = speakSamples(cue.frames())
+
     fun speakSamples(frames: List<ByteArray>) {
         if (!connected) return
         audio.set(frames.iterator())
@@ -212,7 +217,7 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
         var lastPing = 0L
         var counter = 0
         var lastDrive = 0L
-        var lastSound = 0L
+        var nextSound = 0L
         var soundActive = false
         var lastFace = 0L
         var lastBlink = 0L
@@ -411,14 +416,17 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
                         val left = (steering.forward - steering.turn).coerceIn(-1, 1) * 32f
                         val right = (steering.forward + steering.turn).coerceIn(-1, 1) * 32f
                         Command(Wire.WHEELS, little(16).putFloat(left).putFloat(right).putFloat(200f).putFloat(200f).array())
-                    } else if (time - lastSound >= 33) {
+                    } else if (time >= nextSound) {
                         val sound = audio.get()
                         if (sound?.hasNext() == true) {
-                            lastSound = time
+                            // Advance the frame deadline instead of adding network delay to every frame.
+                            nextSound = if (!soundActive || time - nextSound > 100) time + 33 else nextSound + 33
                             soundActive = true
+                            audioFramesSent++
                             Command(0x8e, sound.next())
                         } else if (soundActive) {
                             soundActive = false
+                            nextSound = 0
                             Command(0x8f, byteArrayOf())
                         } else null
                     } else null
@@ -436,6 +444,7 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
                 }
                 try {
                     buffer.length = buffer.data.size
+                    socket.soTimeout = if (audio.get()?.hasNext() == true || soundActive) 5 else 28
                     socket.receive(buffer)
                 } catch (_: SocketTimeoutException) { continue }
                 val frame = Wire.decode(buffer.data, buffer.length) ?: continue

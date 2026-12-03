@@ -111,6 +111,35 @@ internal fun chirp(mood: Mood): List<ByteArray> {
         Mood.CURIOUS -> listOf(ChirpNote(460.0, 680.0, 5), ChirpNote(540.0, 760.0, 5))
         Mood.EXCITED -> listOf(ChirpNote(520.0, 670.0, 3), ChirpNote(710.0, 920.0, 3), ChirpNote(850.0, 1260.0, 5))
     }
+    return synthesizeChirp(notes)
+}
+
+internal enum class SoundCue(val title: String, val mood: Mood) {
+    GREETING("Greeting", Mood.HAPPY), GOODBYE("Goodbye", Mood.SAD), THINKING("Thinking", Mood.CURIOUS),
+    WIN("Win", Mood.EXCITED), MISS("Miss", Mood.SAD), TIE("Tie", Mood.CURIOUS),
+    CUBE_FOUND("Cube found", Mood.SURPRISED), CUBE_TAP("Cube tap", Mood.HAPPY),
+    SNACK("Snack", Mood.HAPPY), CHARGING("Charging", Mood.SLEEPY), PICKED_UP("Picked up", Mood.SURPRISED),
+    READY("Ready", Mood.EXCITED), WARNING("Warning", Mood.ANGRY), CHECKUP("Checkup", Mood.CURIOUS);
+
+    fun frames(): List<ByteArray> = synthesizeChirp(when (this) {
+        GREETING -> listOf(ChirpNote(520.0, 765.0, 4), ChirpNote(610.0, 890.0, 5))
+        GOODBYE -> listOf(ChirpNote(700.0, 560.0, 5), ChirpNote(520.0, 390.0, 7))
+        THINKING -> listOf(ChirpNote(355.0, 410.0, 4), ChirpNote(415.0, 460.0, 4), ChirpNote(440.0, 615.0, 6))
+        WIN -> listOf(ChirpNote(560.0, 590.0, 3), ChirpNote(785.0, 820.0, 4), ChirpNote(980.0, 1350.0, 7))
+        MISS -> listOf(ChirpNote(770.0, 510.0, 5), ChirpNote(490.0, 300.0, 5))
+        TIE -> listOf(ChirpNote(610.0, 700.0, 5), ChirpNote(700.0, 610.0, 5))
+        CUBE_FOUND -> listOf(ChirpNote(500.0, 920.0, 5), ChirpNote(1060.0, 940.0, 5))
+        CUBE_TAP -> listOf(ChirpNote(880.0, 530.0, 3))
+        SNACK -> listOf(ChirpNote(380.0, 580.0, 3), ChirpNote(450.0, 600.0, 3), ChirpNote(510.0, 810.0, 5))
+        CHARGING -> listOf(ChirpNote(390.0, 320.0, 5), ChirpNote(300.0, 250.0, 8))
+        PICKED_UP -> listOf(ChirpNote(330.0, 1120.0, 8))
+        READY -> listOf(ChirpNote(610.0, 610.0, 3), ChirpNote(610.0, 610.0, 3), ChirpNote(840.0, 1000.0, 4))
+        WARNING -> listOf(ChirpNote(450.0, 385.0, 4), ChirpNote(450.0, 385.0, 4))
+        CHECKUP -> listOf(ChirpNote(680.0, 850.0, 3), ChirpNote(530.0, 1020.0, 5))
+    })
+}
+
+private fun synthesizeChirp(notes: List<ChirpNote>): List<ByteArray> {
     var phase = 0.0
     return buildList {
         for ((index, note) in notes.withIndex()) {

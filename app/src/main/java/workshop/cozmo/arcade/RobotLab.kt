@@ -111,7 +111,7 @@ internal fun CareStation(robot: LiveRobot, muted: Boolean) {
             feeding = false
             robot.lightCube(0, 0)
             robot.express(Mood.HAPPY)
-            if (!muted) robot.speakChirp(Mood.HAPPY)
+            if (!muted) robot.playCue(SoundCue.SNACK)
             message = "Treat accepted!"
         }
     }

@@ -63,10 +63,25 @@ class GamesTest {
     }
 
     @Test fun validatesConnectionFrameHeaderAndLength() {
-        val packet = RobotProbe.frame(9, 1)
-        assertTrue(RobotProbe.accepted(packet, packet.size))
-        assertFalse(RobotProbe.accepted(packet, 13))
+        val packet = Wire.frame(9, 1)
+        assertNotNull(Wire.decode(packet, packet.size))
+        assertNull(Wire.decode(packet, 13))
         packet[0] = 0
-        assertFalse(RobotProbe.accepted(packet, packet.size))
+        assertNull(Wire.decode(packet, packet.size))
+    }
+
+    @Test fun physicalCourseUsesObservedMarkers() {
+        val cargo = round(Game.CARGO)
+        assertFalse(cargo.physicalMarker(setOf(cargo.bay)))
+        assertTrue(cargo.physicalMarker(setOf(0)))
+        assertTrue(cargo.carrying)
+        assertTrue(cargo.physicalMarker(setOf(cargo.bay)))
+        assertFalse(cargo.carrying)
+        assertEquals(1, cargo.score)
+    }
+
+    @Test fun everyExpressionFitsTheRobotDisplayPacket() {
+        for (mood in Mood.entries) assertTrue(mood.label, encodeFace(mood).size in 1..188)
+        assertEquals(Mood.entries.size, Mood.entries.map { encodeFace(it).toList() }.distinct().size)
     }
 }

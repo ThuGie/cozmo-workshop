@@ -79,6 +79,10 @@ class Round(val game: Game, val level: Int, val cubes: Int, val practice: Boolea
 
     private fun makePattern() = List(2 + level + round / 2) { random.nextInt(cubes) }
 
+    fun tickBetweenHeats() {
+        if (!done) elapsed++
+    }
+
     fun tick() {
         if (done) return
         elapsed++
@@ -175,6 +179,48 @@ class Round(val game: Game, val level: Int, val cubes: Int, val practice: Boolea
             }
             else -> Unit
         }
+    }
+
+    fun robotFinished() {
+        if (game == Game.DASH && !done) advance(false, "Cozmo reached the finish")
+    }
+
+    fun inspectTower(visible: List<Int>) {
+        if (game != Game.TOWER || done) return
+        if (visible.size != cubes) {
+            feedback = "Bring all cube markers into view"
+            return
+        }
+        advance(visible == tower, if (visible == tower) "Tower verified!" else "Check the order")
+    }
+
+    fun physicalMarker(markers: Set<Int>): Boolean {
+        if (done || game !in setOf(Game.SCOUT, Game.PIT, Game.CARGO)) return false
+        val destination = if (game == Game.CARGO && !carrying) 0 else bay
+        if (destination !in markers) {
+            feedback = "Center marker $destination in the camera"
+            return false
+        }
+        if (game == Game.CARGO && !carrying) {
+            carrying = true
+            feedback = "Cargo loaded"
+        } else {
+            carrying = false
+            advance(true, when (game) {
+                Game.SCOUT -> "Marker found!"
+                Game.PIT -> "Bay reached!"
+                else -> "Delivery complete!"
+            })
+        }
+        return true
+    }
+
+    private var lastFinishDistance = 0f
+    fun roverDistance(distance: Float): Boolean {
+        if (done || distance - lastFinishDistance < 120 + 40 * level) return false
+        lastFinishDistance = distance
+        advance(true, "Course checkpoint!")
+        return true
     }
 
     fun submit(steps: List<Gesture>) {

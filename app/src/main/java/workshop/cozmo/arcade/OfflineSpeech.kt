@@ -1,0 +1,104 @@
+package workshop.cozmo.arcade
+
+import android.content.Context
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.Locale
+
+internal class OfflineSpeech(private val context: Context) : AutoCloseable {
+    private lateinit var engine: TextToSpeech
+    @Volatile private var ready = false
+    private val callbacks = Channel<Pair<String, Boolean>>(Channel.BUFFERED)
+
+    init {
+        engine = TextToSpeech(context.applicationContext) { status ->
+            if (status == TextToSpeech.SUCCESS) {
+                val voice = engine.voices.orEmpty().firstOrNull {
+                    !it.isNetworkConnectionRequired && it.locale.language == Locale.getDefault().language
+                } ?: engine.voices.orEmpty().firstOrNull {
+                    !it.isNetworkConnectionRequired && it.locale.language == Locale.ENGLISH.language
+                }
+                ready = voice != null && engine.setVoice(voice) == TextToSpeech.SUCCESS
+            }
+        }
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String) = Unit
+            override fun onDone(id: String) { callbacks.trySend(id to true) }
+            @Deprecated("Required by Android's UtteranceProgressListener")
+            override fun onError(id: String) { callbacks.trySend(id to false) }
+        })
+    }
+
+    private fun configure(mood: Mood) {
+        engine.setPitch(mood.pitch)
+        engine.setSpeechRate(if (mood == Mood.SAD || mood == Mood.SLEEPY) 0.8f else 1.08f)
+    }
+
+    fun say(text: String, mood: Mood) {
+        if (!ready) return
+        configure(mood)
+        engine.speak(text.take(160), TextToSpeech.QUEUE_FLUSH, null, "cozmo-companion")
+    }
+
+    suspend fun synthesize(text: String, mood: Mood): List<ByteArray> = withContext(Dispatchers.IO) {
+        if (!ready) return@withContext emptyList()
+        val file = File.createTempFile("cozmo-voice-", ".wav", context.cacheDir)
+        try {
+            configure(mood)
+            if (engine.synthesizeToFile(text.take(160), null, file, file.name) != TextToSpeech.SUCCESS)
+                return@withContext emptyList()
+            var succeeded = false
+            withTimeoutOrNull(2200) {
+                for ((id, success) in callbacks) if (id == file.name) {
+                    succeeded = success
+                    break
+                }
+            }
+            if (succeeded && file.length() in 44..2_500_000) encodeWave(file.readBytes()) else emptyList()
+        } finally { file.delete() }
+    }
+
+    override fun close() { ready = false; engine.stop(); engine.shutdown(); callbacks.close() }
+}
+
+internal fun encodeWave(bytes: ByteArray): List<ByteArray> {
+    if (bytes.size < 44 || bytes.decodeToString(0, 4) != "RIFF" ||
+        bytes.decodeToString(8, 12) != "WAVE") return emptyList()
+    val data = bytes.reader()
+    var rate = 0
+    var channels = 0
+    var offset = 12
+    while (offset + 8 <= bytes.size) {
+        val format = bytes.decodeToString(offset, offset + 4)
+        val count = data.getInt(offset + 4)
+        offset += 8
+        if (count < 0 || count > bytes.size - offset) return emptyList()
+        if (format == "fmt " && count >= 16) {
+            if (data.getShort(offset).toInt() != 1 || data.getShort(offset + 14).toInt() != 16)
+                return emptyList()
+            channels = data.getShort(offset + 2).toInt()
+            rate = data.getInt(offset + 4)
+        } else if (format == "data") {
+            if (channels !in 1..2 || rate !in 8000..96000) return emptyList()
+            val samples = count / (channels * 2)
+            val converted = (samples * 22050L / rate).toInt().coerceAtMost(22050 * 12)
+            return List((converted + 743) / 744) { frame ->
+                ByteArray(744) { index ->
+                    val sample = frame * 744 + index
+                    if (sample >= converted) 0xff.toByte()
+                    else {
+                        val input = (sample.toLong() * rate / 22050).toInt().coerceAtMost(samples - 1)
+                        muLaw(data.getShort(offset + input * channels * 2).toInt())
+                    }
+                }
+            }
+        }
+        offset += count + (count and 1)
+    }
+    return emptyList()
+}

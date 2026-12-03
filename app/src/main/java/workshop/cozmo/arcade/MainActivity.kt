@@ -1,6 +1,9 @@
 package workshop.cozmo.arcade
 
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.content.Intent
+import android.provider.Settings
 import android.media.ToneGenerator
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -8,6 +11,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -81,29 +86,39 @@ class SimulatedRobot : RobotSession {
 
 class MainActivity : ComponentActivity() {
     private val robot = SimulatedRobot()
+    private lateinit var live: LiveRobot
+    private lateinit var localCompanion: LocalCompanion
+    private val cleanup = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
     private var foreground by mutableStateOf(false)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        live = LiveRobot(applicationContext, getSystemService(ConnectivityManager::class.java))
+        localCompanion = LocalCompanion(applicationContext)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Mint, onPrimary = Ink, background = Ink,
                 surface = Panel, onBackground = Paper, onSurface = Paper, secondary = Amber, secondaryContainer = Mint, onSecondaryContainer = Ink)) {
-                Workshop(robot, foreground)
+                Workshop(robot, live, localCompanion, foreground)
             }
         }
     }
     override fun onResume() { super.onResume(); foreground = true }
-    override fun onPause() { foreground = false; robot.stop(); super.onPause() }
+    override fun onPause() { foreground = false; robot.stop(); live.disconnect(); super.onPause() }
+    override fun onDestroy() { live.close(); cleanup.launch { localCompanion.close() }; super.onDestroy() }
 }
 
 @Composable
-private fun Workshop(robot: SimulatedRobot, foreground: Boolean) {
+private fun Workshop(robot: SimulatedRobot, live: LiveRobot, localCompanion: LocalCompanion, foreground: Boolean) {
     val preferences = LocalContext.current.getSharedPreferences("workshop", 0)
-    var page by remember { mutableStateOf("Arcade") }
+    var page by remember { mutableStateOf("Connect") }
+    var demo by remember { mutableStateOf(false) }
+    val session: RobotSession = if (demo) robot else live
+    val physical = if (demo) null else live
+    val context = LocalContext.current
     var game by remember { mutableStateOf<Game?>(null) }
     var muted by remember { mutableStateOf(preferences.getBoolean("muted", false)) }
     var reduced by remember { mutableStateOf(preferences.getBoolean("reduced", false)) }
-    BackHandler(game != null || page != "Arcade") {
+    BackHandler(game != null || page !in setOf("Arcade", "Connect")) {
         if (game != null) game = null else page = "Arcade"
     }
     Surface(modifier = Modifier.fillMaxSize(), color = Ink) {
@@ -111,13 +126,15 @@ private fun Workshop(robot: SimulatedRobot, foreground: Boolean) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text("COZMO WORKSHOP", fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-                TextButton(onClick = { game = null; page = "Demo" }) { Text("Demo Mode") }
+                TextButton(onClick = { session.stop(); game = null; page = "Connect" }) {
+                    Text(if (demo) "Demo Mode" else if (live.connected) "Cozmo connected" else "Connect Cozmo")
+                }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 key(game, page) {
                     val selected = game
                     when {
-                        selected != null -> GameScreen(selected, muted, foreground, { game = null })
+                        selected != null -> GameScreen(selected, muted, reduced, foreground, physical, { session.stop(); game = null })
                         page == "Arcade" -> Column(Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Surface(color = Mint, contentColor = Ink, shape = RoundedCornerShape(20.dp)) {
@@ -144,13 +161,28 @@ private fun Workshop(robot: SimulatedRobot, foreground: Boolean) {
                                 }
                             }
                         }
-                        page == "Explorer" -> Explorer(robot, foreground)
-                        page == "Companion" -> Companion(robot, muted, reduced, foreground)
+                        page == "Explorer" -> Explorer(robot, physical, foreground)
+                        page == "Companion" -> Companion(robot, physical, localCompanion, muted, foreground)
                         else -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Title("Demo Mode")
-                            Text("The phone is playing with a simulated Cozmo. The camera view is an illustrated course.")
-                            Text(robot.capabilities.joinToString(" • "), color = Mint)
-                            ConnectionCheck()
+                            Title("Connect Cozmo")
+                            Text("Power on Cozmo, close the stock app, and join the Wi-Fi network shown on his face.")
+                            Text(live.status, color = Mint)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }) { Text("Wi-Fi settings") }
+                                Button(onClick = {
+                                    if (live.connected) live.disconnect() else { demo = false; live.connect() }
+                                }) { Text(if (live.connected) "Disconnect" else "Connect") }
+                            }
+                            if (live.connected) {
+                                Text("${live.cubeIds.size} connected · ${live.discoveredCubes} found · ${live.rememberedCubes} remembered")
+                                OutlinedButton(onClick = live::discoverCubes) { Text("Find cubes") }
+                                Button(onClick = { demo = false; page = "Arcade" }) { Text("Open arcade") }
+                            }
+                            OutlinedButton(onClick = {
+                                live.disconnect()
+                                demo = true
+                                page = "Arcade"
+                            }) { Text("Try Demo Mode") }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Mute sounds", Modifier.weight(1f))
                                 Switch(muted, { muted = it; preferences.edit().putBoolean("muted", it).apply() })
@@ -167,7 +199,7 @@ private fun Workshop(robot: SimulatedRobot, foreground: Boolean) {
             NavigationBar(containerColor = Ink) {
                 listOf("Arcade" to "▦", "Explorer" to "⌖", "Companion" to "◡").forEach { (tab, icon) ->
                     NavigationBarItem(selected = game == null && tab == page,
-                        onClick = { robot.stop(); game = null; page = tab },
+                        onClick = { session.stop(); game = null; page = if (demo || live.connected) tab else "Connect" },
                         icon = { Text(icon, fontSize = 22.sp) }, label = { Text(tab) })
                 }
             }
@@ -216,7 +248,7 @@ private fun Eyes(modifier: Modifier, expression: String, reduced: Boolean = fals
 }
 
 @Composable
-private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: () -> Unit) {
+private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground: Boolean, live: LiveRobot?, back: () -> Unit) {
     val preferences = LocalContext.current.getSharedPreferences("workshop", 0)
     var level by remember { mutableIntStateOf(1) }
     var cubes by remember { mutableIntStateOf(3) }
@@ -230,6 +262,9 @@ private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: ()
     val round = model
     val oneCube = game in setOf(Game.SIGNAL, Game.BEAT, Game.BLUFF)
     val motion = game in setOf(Game.SCOUT, Game.PIT, Game.CARGO, Game.ROVER)
+    val cubePlay = game !in setOf(Game.SCOUT, Game.PIT, Game.ROVER, Game.DIRECTOR)
+    val ready = live == null || live.telemetry != null && (!cubePlay || live.cubeIds.size >= cubes)
+    DisposableEffect(live) { onDispose { live?.stop() } }
     fun start(practice: Boolean) {
         steps.clear()
         model = Round(game, level, cubes, practice)
@@ -242,14 +277,62 @@ private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: ()
         }
         revision++
     }
-    LaunchedEffect(round, foreground) {
-        if (round == null || !foreground) return@LaunchedEffect
+    var dashArmed by remember(round, round?.round) { mutableStateOf(false) }
+    val isHeatActive by rememberUpdatedState(dashArmed)
+    LaunchedEffect(round, foreground, ready) {
+        if (round == null || !foreground || !ready) return@LaunchedEffect
         while (!round.done) {
             delay(1000)
-            update { round.tick() }
+            update { if (live != null && game == Game.DASH && !isHeatActive) round.tickBetweenHeats() else round.tick() }
             if ((round.watch || game == Game.BLUFF && round.go) && !muted) playTone()
         }
 
+    }
+    LaunchedEffect(live?.tap) {
+        live?.tap?.first?.let { cube -> if (round != null && ready && (game != Game.DASH || dashArmed)) update { round.tap(cube) } }
+    }
+    val roverStart = remember(round) { live?.telemetry }
+    LaunchedEffect(live, round, round?.round, round?.done, ready, foreground, dashArmed) {
+        if (live != null && round != null && !round.done && ready && foreground && game == Game.DASH && dashArmed) {
+            try {
+                while (true) {
+                    if (live.detection.fresh && 6 in live.detection.markers) {
+                        update { round.robotFinished() }
+                        break
+                    }
+                    live.drive(1, 0)
+                    delay(85)
+                }
+            } finally { live.stop() }
+        }
+    }
+    LaunchedEffect(live?.telemetry, round) {
+        if (round != null && roverStart != null && ready && game == Game.ROVER) {
+            live?.telemetry?.let { state ->
+                if (round.roverDistance(kotlin.math.hypot(state.x - roverStart.x, state.y - roverStart.y))) revision++
+            }
+        }
+    }
+    LaunchedEffect(round, revision, ready) {
+        if (live == null || round == null || !ready) return@LaunchedEffect
+        val colors = listOf(0x24ff99, 0xffae38, 0xff5467)
+        repeat(cubes) { cube ->
+            val light = when {
+                round.done -> 0
+                game == Game.LOCK -> colors[round.colors[cube]]
+                game == Game.BEAT -> if (round.watch && cube == round.pattern[round.age]) colors[cube] else 0
+                game == Game.BLUFF || game == Game.ROVER -> if (round.go) colors[0] else colors[2]
+                game == Game.SIGNAL && round.cubes == 1 && round.age % 2 == 1 -> colors[2]
+                game in setOf(Game.SIGNAL, Game.TEAM, Game.DASH) -> if (cube == round.target) colors[cube] else 0
+                else -> 0
+            }
+            live.lightCube(cube, light)
+        }
+        if (game == Game.BLUFF && !round.done) {
+            live.express(if (round.go) Mood.EXCITED else Mood.SLEEPY)
+        } else if (round.done || round.feedback.isNotBlank()) {
+            live.express(if (round.score > 0) Mood.HAPPY else Mood.SAD)
+        }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -257,6 +340,8 @@ private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: ()
         Title(game.title)
         Text(game.instruction)
         if (round == null) {
+            if (live != null && game == Game.DASH) Text("Place Cozmo on a clear floor lane with marker 6 at the finish. Tap Start heat when his lane is ready.", color = Amber)
+            if (!ready) Text(if (cubePlay) "Connect Cozmo and $cubes cubes to start." else "Waiting for robot telemetry.", color = Amber)
             Text("Difficulty")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Easy", "Normal", "Hard").forEachIndexed { index, label ->
@@ -269,11 +354,12 @@ private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: ()
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { start(false) }) { Text("Play") }
-                OutlinedButton(onClick = { start(true) }) { Text("Practice") }
+                Button(enabled = ready, onClick = { start(false) }) { Text("Play") }
+                OutlinedButton(enabled = ready, onClick = { start(true) }) { Text("Practice") }
             }
             if (best > 0) Text("Personal best $best")
         } else {
+            if (!ready) Text("Round paused · waiting for Cozmo or cubes", color = Amber)
             key(revision) {
                 Text("${round.score} pts   •   ${round.remaining}s" + if (round.practice) "   •   Practice" else "",
                     color = Mint, fontWeight = FontWeight.Bold)
@@ -301,10 +387,32 @@ private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: ()
                         Game.SIGNAL -> if (round.cubes == 1 && round.age % 2 == 1) "Decoy • Wait" else "Tap cube ${round.target + 1}"
                     }
                     Text(cue, color = if (round.go) Amber else Coral, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                    if (live != null && game == Game.DASH) {
+                        Button(enabled = ready && foreground, onClick = {
+                            dashArmed = !dashArmed
+                            if (!dashArmed) live.stop()
+                        }) { Text(if (dashArmed) "Stop Cozmo" else "Start heat") }
+                    }
                     if (motion) {
-                        Course(round.position, round.heading, if (game == Game.ROVER) 4 + level * 2 else round.bay)
-                        DirectionButtons { forward, turn -> update { round.move(forward, turn) } }
-                        if (game != Game.ROVER) Button(onClick = { update { round.interact() } }) {
+                        if (live == null) {
+                            Course(round.position, round.heading, if (game == Game.ROVER) 4 + level * 2 else round.bay)
+                            DirectionButtons { forward, turn -> update { round.move(forward, turn) } }
+                        } else {
+                            CameraPanel(live)
+                            DrivePad(live, ready && foreground && (game != Game.ROVER || round.go))
+                        }
+                        if (game != Game.ROVER) Button(enabled = ready && (live == null || live.detection.fresh), onClick = {
+                            update {
+                                if (live == null) round.interact()
+                                else {
+                                    val markers = live.detection.markers
+                                    if (round.physicalMarker(markers)) {
+                                        if (game == Game.PIT || game == Game.CARGO && round.carrying) live.setLift(56f)
+                                        if (game == Game.CARGO && !round.carrying) live.setLift(32f)
+                                    }
+                                }
+                            }
+                        }) {
                             Text(when (game) {
                                 Game.SCOUT -> "Scan marker"
                                 Game.PIT -> "Lift cube"
@@ -320,8 +428,9 @@ private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: ()
                             scope.launch {
                                 try {
                                     for (step in routine) {
-                                        director.perform(step)
-                                        if (step == Gesture.BEEP && !muted) playTone()
+                                        if (live == null) director.perform(step)
+                                        else if (step != Gesture.BEEP || !muted) live.perform(step)
+                                        if (step == Gesture.BEEP && !muted && live == null) playTone()
                                         delay(400)
                                     }
                                     update { round.submit(routine); steps.clear() }
@@ -329,7 +438,7 @@ private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: ()
                             }
                         }) { Text("Play routine") }
                     } else {
-                        if (game == Game.BLUFF) Eyes(Modifier.fillMaxWidth().height(108.dp), if (round.go) "Excited" else "Sleepy")
+                        if (game == Game.BLUFF) Eyes(Modifier.fillMaxWidth().height(108.dp), if (round.go) "Excited" else "Sleepy", reduced)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             repeat(round.cubes) { cube ->
                                 val lit = when (game) {
@@ -339,7 +448,7 @@ private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: ()
                                     else -> cube == round.target && !(game == Game.SIGNAL && round.cubes == 1 && round.age % 2 == 1)
                                 }
                                 val colorIndex = if (game == Game.LOCK) round.colors[cube] else cube
-                                FilledTonalButton(modifier = Modifier.weight(1f), onClick = {
+                                FilledTonalButton(enabled = ready && live == null, modifier = Modifier.weight(1f), onClick = {
                                     update {
                                         round.tap(cube)
                                         if (!muted && game == Game.BEAT && !round.watch) playTone(cube)
@@ -351,8 +460,17 @@ private fun GameScreen(game: Game, muted: Boolean, foreground: Boolean, back: ()
                             }
                         }
                         if (game == Game.TOWER) {
-                            Text("Stack: " + round.stack.joinToString(" → ") { "${it + 1}" })
-                            Button(onClick = { update { round.interact() } }) { Text("Inspect stack") }
+                            if (live == null) Text("Stack: " + round.stack.joinToString(" → ") { "${it + 1}" })
+                            else {
+                                CameraPanel(live)
+                                OutlinedButton(onClick = { live.setHead(0.35f) }) { Text("Look up") }
+                            }
+                            Button(enabled = ready, onClick = {
+                                update {
+                                    if (live == null) round.interact()
+                                    else round.inspectTower(live.detection.takeIf { it.fresh }?.tower.orEmpty())
+                                }
+                            }) { Text("Inspect stack") }
                         }
                     }
                     Text(round.feedback, color = Mint)
@@ -397,7 +515,11 @@ private fun Course(position: Int, heading: Int, target: Int) {
 }
 
 @Composable
-private fun Explorer(robot: SimulatedRobot, foreground: Boolean) {
+private fun Explorer(robot: SimulatedRobot, live: LiveRobot?, foreground: Boolean) {
+    if (live != null) {
+        LiveExplorer(live, foreground)
+        return
+    }
     var held by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var speed by remember { mutableIntStateOf(1) }
     LaunchedEffect(held, foreground, speed) {
@@ -464,7 +586,28 @@ private fun GestureChooser(steps: MutableList<Gesture>) {
 }
 
 @Composable
-private fun Companion(robot: SimulatedRobot, muted: Boolean, reduced: Boolean, foreground: Boolean) {
+private fun Companion(robot: SimulatedRobot, live: LiveRobot?, local: LocalCompanion, muted: Boolean, foreground: Boolean) {
+    val context = LocalContext.current
+    val speech = remember { OfflineSpeech(context) }
+    val scope = rememberCoroutineScope()
+    var prepared by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf(false) }
+    var modelStatus by remember { mutableStateOf(if (local.installed) "Model imported" else "Scripted replies") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            loading = true
+            prepared = false
+            try {
+                local.importModel(uri)
+                modelStatus = "Model imported"
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { modelStatus = "Could not import that model" }
+            finally { loading = false }
+        }
+    }
+    DisposableEffect(speech) { onDispose { speech.close(); live?.stop() } }
+    var expression by remember { mutableStateOf(Mood.HAPPY) }
     val prefs = LocalContext.current.getSharedPreferences("workshop", 0)
     val steps = remember { mutableStateListOf<Gesture>().apply {
         prefs.getString("routine", "").orEmpty().split(",").mapNotNull { name ->
@@ -475,21 +618,64 @@ private fun Companion(robot: SimulatedRobot, muted: Boolean, reduced: Boolean, f
     var response by remember { mutableStateOf(CompanionReply("Hello, human!", "Happy")) }
     var mood by remember { mutableStateOf("Ready") }
     var playing by remember { mutableStateOf(false) }
+    var freeplay by remember { mutableStateOf(false) }
+    val noticed = live?.detection?.familiar?.firstOrNull()
+    val lifted = live?.telemetry?.pickedUp
+    val charging = live?.telemetry?.charging
+    LaunchedEffect(freeplay, noticed, lifted, charging, foreground) {
+        if (!freeplay || !foreground) return@LaunchedEffect
+        val reaction = when {
+            lifted == true -> Mood.SURPRISED to "Whoa! Up we go."
+            charging == true -> Mood.SLEEPY to "Time to recharge."
+            noticed != null -> Mood.HAPPY to "Hi, $noticed!"
+            else -> Mood.CURIOUS to "Want to play a game?"
+        }
+        expression = reaction.first
+        response = CompanionReply(reaction.second, reaction.first.label)
+        live?.express(expression)
+        if (!muted && noticed != null && lifted != true && charging != true) {
+            val words = speech.synthesize(reaction.second, expression)
+            if (words.isEmpty()) live?.speakChirp(expression) else live?.speakSamples(words)
+        }
+    }
     LaunchedEffect(playing, foreground) {
         if (!foreground) { playing = false; return@LaunchedEffect }
         if (!playing) return@LaunchedEffect
         try {
             for (step in steps.toList()) {
-                robot.perform(step)
-                response = CompanionReply(step.label, robot.expression)
-                if (step == Gesture.BEEP && !muted) playTone()
+                if (live == null) robot.perform(step) else if (step != Gesture.BEEP || !muted) live.perform(step)
+                response = CompanionReply(step.label, expression.label)
+                if (step == Gesture.BEEP && !muted && live == null) playTone()
                 delay(500)
             }
         } finally { playing = false }
     }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Title("Companion")
-        Eyes(Modifier.fillMaxWidth().height(140.dp), response.expression, reduced)
+        MoodFace(expression, Modifier.fillMaxWidth().height(140.dp))
+        Column {
+            Mood.entries.chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    row.forEach { item ->
+                        FilterChip(expression == item, {
+                            expression = item
+                            live?.express(item)
+                            if (!muted) live?.speakChirp(item)
+                        }, { Text(item.label) })
+                    }
+                }
+            }
+        }
+        if (live != null) {
+            val state = live.telemetry
+            Text(when {
+                state?.pickedUp == true -> "Picked up"
+                state?.charging == true -> "Charging"
+                live.detection.fresh && live.detection.familiar.isNotEmpty() -> "Seen: " + live.detection.familiar.joinToString()
+                live.detection.fresh && live.detection.faces > 0 -> "Face detected"
+                else -> live.status
+            })
+        }
         Text(response.text, color = Mint, fontSize = 22.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Ready", "Picked up", "Charging").forEach { event ->
@@ -505,10 +691,70 @@ private fun Companion(robot: SimulatedRobot, muted: Boolean, reduced: Boolean, f
         }
         OutlinedTextField(message, { message = it.take(160) }, label = { Text("Say something to Cozmo") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
-        Button(enabled = message.isNotBlank(), onClick = {
-            response = ScriptedResponder.reply(message, mood)
+        Button(enabled = message.isNotBlank() && !asking, onClick = {
+            val prompt = message
+            val detected = live?.detection?.takeIf { it.fresh }
+            val scene = if (detected == null) "Camera observations unavailable"
+                else "${detected.faces} visible faces, course markers ${detected.markers.sorted()}, scene labels ${live.sceneLabels}"
             message = ""
-        }) { Text("Say it") }
+            asking = true
+            scope.launch {
+                try {
+                    val fallback = ScriptedResponder.reply(prompt, if (live?.telemetry?.charging == true) "Charging" else mood)
+                    val generated = if (prepared) local.reply(prompt, expression, scene) else null
+                    response = generated?.let { CompanionReply(it, expression.label) } ?: fallback
+                    if (!muted) {
+                        if (live == null) speech.say(response.text, expression)
+                        else {
+                            val frames = speech.synthesize(response.text, expression)
+                            if (frames.isEmpty()) live.speakChirp(expression) else live.speakSamples(frames)
+                        }
+                    }
+                } finally { asking = false }
+            }
+        }) { Text(if (asking) "Thinking…" else "Say it") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = message.isNotBlank() && !muted && !asking, onClick = {
+                val words = message
+                message = ""
+                asking = true
+                scope.launch {
+                    try {
+                        if (live == null) speech.say(words, expression)
+                        else {
+                            val frames = speech.synthesize(words, expression)
+                            if (frames.isEmpty()) live.speakChirp(expression) else live.speakSamples(frames)
+                        }
+                    } finally { asking = false }
+                }
+            }) { Text("Repeat my words") }
+            FilterChip(freeplay, { freeplay = !freeplay }, { Text("Freeplay") })
+        }
+        Text(modelStatus, color = Mint)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !asking && !loading, onClick = { picker.launch(arrayOf("*/*")) }) {
+                Text("Import local model")
+            }
+            if (local.installed && !prepared) OutlinedButton(enabled = !loading, onClick = {
+                scope.launch {
+                    loading = true
+                    modelStatus = "Loading model…"
+                    try {
+                        local.prepare()
+                        prepared = true
+                        modelStatus = "On-device replies"
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: Exception) { modelStatus = "Model unavailable · scripted replies" }
+                    catch (_: LinkageError) { modelStatus = "AI runtime unavailable · scripted replies" }
+                    finally { loading = false }
+                }
+            }) { Text("Use model") }
+        }
+        if (live != null) {
+            FaceProfiles(live)
+            CareStation(live, muted)
+        }
+        RobotLab(live, foreground, muted)
         Title("Trick editor")
         GestureChooser(steps)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -84,4 +84,9 @@ class GamesTest {
         for (mood in Mood.entries) assertTrue(mood.label, encodeFace(mood).size in 1..188)
         assertEquals(Mood.entries.size, Mood.entries.map { encodeFace(it).toList() }.distinct().size)
     }
+    @Test fun cozmoAudioUsesStockSilenceAndSign() {
+        val vectors = mapOf(0 to 0x00, 64 to 0x04, -64 to 0x83, 255 to 0x0f,
+            256 to 0x10, -257 to 0x90, 1024 to 0x30, 32767 to 0x7f, -32768 to 0xff)
+        for ((pcm, expected) in vectors) assertEquals("PCM $pcm", expected, encodeCozmoSample(pcm).toInt() and 255)
+    }
 }

@@ -20,12 +20,14 @@ class TransportInstrumentation : Instrumentation() {
     private var physicalMotion = false
     private var clearDock = false
     private var media = false
+    private var demo = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         hardware = arguments?.getString("hardware") == "true"
         physicalMotion = arguments?.getString("motion") == "true"
         clearDock = arguments?.getString("clearDock") == "true"
         media = arguments?.getString("media") == "true"
+        demo = arguments?.getString("demo") == "true"
         duration = arguments?.getString("seconds")?.toIntOrNull()?.coerceIn(10, 1200) ?: 10
         start()
     }
@@ -65,6 +67,7 @@ class TransportInstrumentation : Instrumentation() {
             await("physical camera") { robot.image != null }
             val moves = if (physicalMotion) verifyPhysicalActions(robot) else ""
             val mediaResult = if (media) verifyPhysicalMedia(robot) else ""
+            val demoResult = if (demo) driveDemo(robot) else ""
             val start = SystemClock.elapsedRealtime()
             var prior = robot.image
             var received = 0
@@ -78,7 +81,7 @@ class TransportInstrumentation : Instrumentation() {
                 SystemClock.sleep(10)
             }
             check(received >= duration * 5) { "Decoded too few frames: $received" }
-            return "Physical ${robot.status} · ${prior?.width}×${prior?.height} · $received camera frames in $duration s · ${robot.cubeIds.size} cubes connected · ${robot.discoveredCubes} advertised · ${robot.rememberedCubes} remembered · ${if (robot.tap == null) "no cube taps" else "cube tap received"}.$moves$mediaResult"
+            return "Physical ${robot.status} · ${prior?.width}×${prior?.height} · $received camera frames in $duration s · ${robot.cubeIds.size} cubes connected · ${robot.discoveredCubes} advertised · ${robot.rememberedCubes} remembered · ${if (robot.tap == null) "no cube taps" else "cube tap received"}.$moves$mediaResult$demoResult"
         } catch (failure: Throwable) {
             error("${failure.message}; ${robot.status}")
         } finally { robot.close() }
@@ -101,6 +104,42 @@ class TransportInstrumentation : Instrumentation() {
                 "speech playback counter advanced" else "speech sent, playback unconfirmed"
         }
         return " | Live vision updates: $visionReady, scene labels received: $labelsReady, $spoken."
+    }
+
+    private fun driveDemo(robot: LiveRobot): String {
+        val initial = robot.telemetry ?: return " | Drive skipped: no telemetry."
+        val results = mutableListOf<String>()
+        if (initial.onCharger && !initial.unsafe) {
+            robot.leaveCharger()
+            SystemClock.sleep(3200)
+            robot.stop()
+            val end = robot.telemetry ?: return " | No telemetry after departure."
+            val distance = kotlin.math.hypot(end.x - initial.x, end.y - initial.y)
+            results += "Dock departure ${"%.1f".format(distance)} mm"
+        }
+        if (robot.telemetry?.blocked != false) {
+            return " | Drive skipped (status ${robot.telemetry?.flags?.toString(16)}). ${results.joinToString()}"
+        }
+        val segments = listOf(Triple(1, 0, 620L), Triple(0, 1, 470L), Triple(1, 0, 600L))
+        for ((forward, turn, duration) in segments) {
+            val start = robot.telemetry ?: break
+            if (start.blocked) break
+            val time = SystemClock.elapsedRealtime()
+            try {
+                while (SystemClock.elapsedRealtime() - time < duration && robot.telemetry?.blocked == false) {
+                    robot.drive(forward, turn)
+                    SystemClock.sleep(60)
+                }
+            } finally { robot.stop() }
+            val stopped = observe { robot.telemetry?.let { kotlin.math.abs(it.leftWheel) < 2 && kotlin.math.abs(it.rightWheel) < 2 } == true }
+            val end = robot.telemetry ?: break
+            val distance = kotlin.math.hypot(end.x - start.x, end.y - start.y)
+            val heading = end.heading - start.heading
+            val degrees = Math.toDegrees(kotlin.math.atan2(kotlin.math.sin(heading), kotlin.math.cos(heading)).toDouble())
+            results += "${if (turn == 0) "forward" else "turn"} ${"%.1f".format(distance)} mm, ${"%.0f".format(degrees)}°"
+            if (!stopped || end.blocked) return " | ${results.joinToString("; ")}. Maneuver ended early. Stop telemetry: $stopped."
+        }
+        return " | ${results.joinToString("; ")}. Wheel stops confirmed."
     }
 
     private fun verifyPhysicalActions(robot: LiveRobot): String {

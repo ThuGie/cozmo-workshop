@@ -90,10 +90,10 @@ internal fun encodeWave(bytes: ByteArray): List<ByteArray> {
             return List((converted + 743) / 744) { frame ->
                 ByteArray(744) { index ->
                     val sample = frame * 744 + index
-                    if (sample >= converted) 0xff.toByte()
+                    if (sample >= converted) 0
                     else {
                         val input = (sample.toLong() * rate / 22050).toInt().coerceAtMost(samples - 1)
-                        muLaw(data.getShort(offset + input * channels * 2).toInt())
+                        encodeCozmoSample(data.getShort(offset + input * channels * 2).toInt() / 4)
                     }
                 }
             }

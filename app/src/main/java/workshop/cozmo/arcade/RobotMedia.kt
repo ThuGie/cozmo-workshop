@@ -69,11 +69,13 @@ internal fun encodeFace(mood: Mood): ByteArray {
     return bytes.map(Int::toByte).toByteArray()
 }
 
-internal fun muLaw(sample: Int): Byte {
-    val magnitude = (abs(sample) + 132).coerceAtMost(32635)
-    val exponent = (31 - Integer.numberOfLeadingZeros(magnitude) - 7).coerceIn(0, 7)
-    val mantissa = (magnitude shr (exponent + 3)) and 15
-    return ((if (sample < 0) 0x80 else 0) or (exponent shl 4) or mantissa).inv().toByte()
+internal fun encodeCozmoSample(sample: Int): Byte {
+    // Cozmo uses sign-magnitude companding rather than the complemented G.711 code.
+    val pcm = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+    val magnitude = if (pcm < 0) pcm.inv() else pcm
+    val exponent = 32 - Integer.numberOfLeadingZeros(magnitude ushr 8)
+    val mantissa = (magnitude ushr (if (exponent == 0) 4 else exponent + 3)) and 15
+    return ((if (pcm < 0) 0x80 else 0) or (exponent shl 4) or mantissa).toByte()
 }
 
 internal fun chirp(mood: Mood): List<ByteArray> = List(5) { packet ->
@@ -81,7 +83,7 @@ internal fun chirp(mood: Mood): List<ByteArray> = List(5) { packet ->
         val t = (packet * 744 + index) / 22050.0
         val frequency = 620 * mood.pitch + 170 * sin(t * 15)
         val envelope = sin(index * Math.PI / 744)
-        muLaw((sin(2 * Math.PI * frequency * t) * 9500 * envelope).toInt())
+        encodeCozmoSample((sin(2 * Math.PI * frequency * t) * 2200 * envelope).toInt())
     }
 }
 

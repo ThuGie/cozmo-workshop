@@ -66,9 +66,9 @@ class TransportInstrumentation : Instrumentation() {
     }
 
     private fun verifyLiveRobot(): String {
-        val robot = if (relay) LiveRobot(targetContext) {
+        val robot = if (relay) LiveRobot(targetContext, cameraEnabled = !chirps) {
             DatagramSocket().apply { connect(InetAddress.getByName("10.0.2.2"), 15551) }
-        } else LiveRobot(targetContext, targetContext.getSystemService(android.net.ConnectivityManager::class.java))
+        } else LiveRobot(targetContext, targetContext.getSystemService(android.net.ConnectivityManager::class.java), cameraEnabled = !chirps)
         try {
             robot.connect()
             await("physical telemetry") { robot.telemetry != null }
@@ -106,7 +106,8 @@ class TransportInstrumentation : Instrumentation() {
         val sounds = Mood.entries.map { Triple(it.label, it, chirp(it)) } +
             SoundCue.entries.map { Triple(it.title, it.mood, it.frames()) }
         robot.setSpeakerVolume(volume)
-        SystemClock.sleep(350)
+        robot.speakSamples(List(4) { ByteArray(744) })
+        SystemClock.sleep(500)
         val results = mutableListOf<String>()
         for ((name, mood, frames) in sounds) {
             check(robot.connected) { "Robot disconnected before $name" }
@@ -114,7 +115,9 @@ class TransportInstrumentation : Instrumentation() {
             val sent = robot.audioFramesSent
             val played = robot.audioFramesPlayed
             robot.speakSamples(frames)
-            check(observe(3000) { robot.audioFramesSent - sent == frames.size }) { "$name did not finish sending" }
+            check(observe(3000) { robot.audioFramesSent - sent >= frames.size }) {
+                "$name sent ${robot.audioFramesSent - sent}/${frames.size} frames"
+            }
             val confirmed = observe(1000) { robot.audioFramesPlayed - played >= frames.size - 1 }
             results += "$name (${frames.size} frames${if (confirmed) ", playback reported" else ", playback unconfirmed"})"
             SystemClock.sleep(350)

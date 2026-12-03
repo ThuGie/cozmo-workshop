@@ -33,8 +33,13 @@ internal data class Telemetry(
     val charging get() = flags and 0x2000 != 0
 }
 
-internal class LiveRobot(context: Context? = null, private val openSocket: () -> DatagramSocket?) : RobotSession {
-    constructor(context: Context, manager: ConnectivityManager) : this(context, { openCozmoSocket(manager) })
+internal class LiveRobot(
+    context: Context? = null,
+    private val cameraEnabled: Boolean = true,
+    private val openSocket: () -> DatagramSocket?
+) : RobotSession {
+    constructor(context: Context, manager: ConnectivityManager, cameraEnabled: Boolean = true) :
+        this(context, cameraEnabled, { openCozmoSocket(manager) })
     private data class Command(val id: Int, val payload: ByteArray)
     private data class Drive(
         val forward: Int, val turn: Int, val until: Long,
@@ -274,8 +279,10 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
                     offer(0x4b, ByteArray(8))
                     offer(0x60, byteArrayOf(1))
                     discoverCubes()
-                    offer(0x4c, byteArrayOf(1, 4))
-                    offer(0x66, byteArrayOf(0))
+                    if (cameraEnabled) {
+                        offer(0x4c, byteArrayOf(1, 4))
+                        offer(0x66, byteArrayOf(0))
+                    }
                     offer(0x9f)
                     express(Mood.HAPPY)
                 }

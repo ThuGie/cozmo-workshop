@@ -48,15 +48,18 @@ try {
             try {
                 'Ready'
                 while ($true) {
-                    if ($front.Available -gt 0) {
+                    $forwarded = $false
+                    for ($count = 0; $count -lt 32 -and $front.Available -gt 0; $count++) {
+                        $forwarded = $true
                         $inputBytes = $front.Receive([ref]$client)
                         [void]$robot.Send($inputBytes, $inputBytes.Length)
                     }
-                    if ($robot.Available -gt 0) {
+                    for ($count = 0; $count -lt 32 -and $robot.Available -gt 0; $count++) {
+                        $forwarded = $true
                         $outputBytes = $robot.Receive([ref]$sender)
                         if ($client.Port -ne 0) { [void]$front.Send($outputBytes, $outputBytes.Length, $client) }
                     }
-                    Start-Sleep -Milliseconds 2
+                    if (-not $forwarded) { [Threading.Thread]::Sleep(1) }
                 }
             } finally { $front.Dispose(); $robot.Dispose() }
         }

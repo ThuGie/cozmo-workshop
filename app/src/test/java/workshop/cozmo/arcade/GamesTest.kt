@@ -1,0 +1,72 @@
+package workshop.cozmo.arcade
+
+import kotlin.random.Random
+import org.junit.Assert.*
+import org.junit.Test
+
+class GamesTest {
+    private fun round(game: Game, cubes: Int = 3) = Round(game, 1, cubes, false, Random(12))
+
+    @Test fun stationaryGamesScore() {
+        for (game in listOf(Game.SIGNAL, Game.TEAM, Game.DASH)) {
+            val model = round(game)
+            model.tap(model.target)
+            assertEquals(game.title, 1, model.score)
+        }
+        val beat = round(Game.BEAT, 1)
+        repeat(beat.pattern.size) { beat.tick() }
+        beat.pattern.forEach(beat::tap)
+        assertEquals(1, beat.score)
+        val bluff = round(Game.BLUFF, 1)
+        bluff.tap(0)
+        assertEquals(0, bluff.score)
+        while (!bluff.go) bluff.tick()
+        bluff.tap(0)
+        assertEquals(1, bluff.score)
+        val lock = round(Game.LOCK)
+        lock.goal.forEachIndexed { cube, color -> repeat(color) { lock.tap(cube) } }
+        assertEquals(1, lock.score)
+    }
+
+    @Test fun courseGamesScore() {
+        for (game in listOf(Game.SCOUT, Game.PIT, Game.CARGO)) {
+            val model = round(game)
+            if (game == Game.CARGO) model.interact()
+            repeat(model.bay) { model.move(1, 0) }
+            model.interact()
+            assertEquals(game.title, 1, model.score)
+        }
+        val rover = round(Game.ROVER)
+        while (rover.score == 0 && !rover.done) {
+            if (rover.go) rover.move(1, 0)
+            rover.tick()
+        }
+        assertEquals(1, rover.score)
+    }
+
+    @Test fun towerAndDirectorScore() {
+        val tower = round(Game.TOWER)
+        tower.tower.forEach(tower::tap)
+        tower.interact()
+        assertEquals(1, tower.score)
+        val director = round(Game.DIRECTOR)
+        director.submit(director.routine)
+        assertEquals(1, director.score)
+    }
+
+    @Test fun timeoutsPreventFurtherScoring() {
+        val model = round(Game.TEAM)
+        repeat(model.timeLimit) { model.tick() }
+        model.tap(model.target)
+        assertTrue(model.done)
+        assertEquals(0, model.score)
+    }
+
+    @Test fun validatesConnectionFrameHeaderAndLength() {
+        val packet = RobotProbe.frame(9, 1)
+        assertTrue(RobotProbe.accepted(packet, packet.size))
+        assertFalse(RobotProbe.accepted(packet, 13))
+        packet[0] = 0
+        assertFalse(RobotProbe.accepted(packet, packet.size))
+    }
+}

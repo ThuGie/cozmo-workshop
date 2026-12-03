@@ -21,6 +21,7 @@ class TransportInstrumentation : Instrumentation() {
     private var clearDock = false
     private var media = false
     private var demo = false
+    private var snapshot = false
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         hardware = arguments?.getString("hardware") == "true"
@@ -28,6 +29,7 @@ class TransportInstrumentation : Instrumentation() {
         clearDock = arguments?.getString("clearDock") == "true"
         media = arguments?.getString("media") == "true"
         demo = arguments?.getString("demo") == "true"
+        snapshot = arguments?.getString("snapshot") == "true"
         duration = arguments?.getString("seconds")?.toIntOrNull()?.coerceIn(10, 1200) ?: 10
         start()
     }
@@ -65,6 +67,7 @@ class TransportInstrumentation : Instrumentation() {
             robot.connect()
             await("physical telemetry") { robot.telemetry != null }
             await("physical camera") { robot.image != null }
+            val batteryStart = checkNotNull(robot.telemetry)
             val moves = if (physicalMotion) verifyPhysicalActions(robot) else ""
             val mediaResult = if (media) verifyPhysicalMedia(robot) else ""
             val demoResult = if (demo) driveDemo(robot) else ""
@@ -81,7 +84,12 @@ class TransportInstrumentation : Instrumentation() {
                 SystemClock.sleep(10)
             }
             check(received >= duration * 5) { "Decoded too few frames: $received" }
-            return "Physical ${robot.status} · ${prior?.width}×${prior?.height} · $received camera frames in $duration s · ${robot.cubeIds.size} cubes connected · ${robot.discoveredCubes} advertised · ${robot.rememberedCubes} remembered · ${if (robot.tap == null) "no cube taps" else "cube tap received"}.$moves$mediaResult$demoResult"
+            if (snapshot) java.io.File(targetContext.cacheDir, "robot-check.jpg").outputStream().use {
+                checkNotNull(prior).compress(Bitmap.CompressFormat.JPEG, 92, it)
+            }
+            val batteryEnd = checkNotNull(robot.telemetry)
+            val power = if (batteryEnd.charging) "charging" else if (batteryEnd.onCharger) "on charger, idle" else "off charger"
+            return "Battery ${"%.2f".format(batteryStart.voltage)} to ${"%.2f".format(batteryEnd.voltage)} V ($power). Physical ${robot.status} · ${prior?.width}×${prior?.height} · $received camera frames in $duration s · ${robot.cubeIds.size} cubes connected · ${robot.discoveredCubes} advertised · ${robot.rememberedCubes} remembered · ${if (robot.tap == null) "no cube taps" else "cube tap received"}.$moves$mediaResult$demoResult"
         } catch (failure: Throwable) {
             error("${failure.message}; ${robot.status}")
         } finally { robot.close() }

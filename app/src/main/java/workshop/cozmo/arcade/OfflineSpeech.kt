@@ -93,7 +93,7 @@ internal fun encodeWave(bytes: ByteArray): List<ByteArray> {
                     if (sample >= converted) 0
                     else {
                         val input = (sample.toLong() * rate / 22050).toInt().coerceAtMost(samples - 1)
-                        encodeCozmoSample(data.getShort(offset + input * channels * 2).toInt() / 4)
+                        encodeCozmoSample(data.getShort(offset + input * channels * 2).toInt())
                     }
                 }
             }

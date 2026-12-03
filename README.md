@@ -2,7 +2,7 @@
 
 [![Build Android APK](https://github.com/ThuGie/cozmo-workshop/actions/workflows/android.yml/badge.svg)](https://github.com/ThuGie/cozmo-workshop/actions/workflows/android.yml)
 
-An independent Android app that connects directly to Anki Cozmo over his local Wi-Fi. Pair with the robot to use the live camera, controls, companion, and arcade. Optional Demo Mode is available for trying the interface without hardware.
+An independent Android app that connects directly to Anki Cozmo over his local Wi-Fi. Pair with the robot to use the live camera, controls, companion, and arcade.
 
 ## Install and pair
 
@@ -30,11 +30,9 @@ In **Companion**, import a compatible LiteRT-LM `.litertlm` file from the phone 
 
 ## Screenshots
 
-Captured on the Android emulator. The arcade and Explorer screenshots show Demo Mode. [See a game in progress](docs/screenshots/signal-shift.png).
+<img src="docs/screenshots/pairing.png" width="260" alt="Cozmo Wi-Fi pairing">
 
-| Pairing | Arcade | Explorer | Companion |
-| --- | --- | --- | --- |
-| <img src="docs/screenshots/pairing.png" width="210" alt="Cozmo Wi-Fi pairing and optional Demo Mode"> | <img src="docs/screenshots/arcade.png" width="210" alt="Cozmo Workshop arcade"> | <img src="docs/screenshots/explorer.png" width="210" alt="Explorer steering controls in Demo Mode"> | <img src="docs/screenshots/companion.png" width="210" alt="Companion expression controls and chat"> |
+Pairing opens the arcade. Cozmo shows a wake-up expression, and you can use **Drive off charger** once the floor ahead is clear. Arcade cues and taps use the physical cubes. Camera games use Cozmo’s live feed.
 
 ## Verification and compatibility
 

@@ -31,23 +31,19 @@ class GamesTest {
     @Test fun courseGamesScore() {
         for (game in listOf(Game.SCOUT, Game.PIT, Game.CARGO)) {
             val model = round(game)
-            if (game == Game.CARGO) model.interact()
-            repeat(model.bay) { model.move(1, 0) }
-            model.interact()
+            if (game == Game.CARGO) assertTrue(model.physicalMarker(setOf(0), liftConfirmed = true))
+            assertTrue(model.physicalMarker(setOf(model.bay), liftConfirmed = true))
             assertEquals(game.title, 1, model.score)
         }
         val rover = round(Game.ROVER)
-        while (rover.score == 0 && !rover.done) {
-            if (rover.go) rover.move(1, 0)
-            rover.tick()
-        }
+        assertFalse(rover.roverDistance(30f))
+        assertTrue(rover.roverDistance(250f))
         assertEquals(1, rover.score)
     }
 
     @Test fun towerAndDirectorScore() {
         val tower = round(Game.TOWER)
-        tower.tower.forEach(tower::tap)
-        tower.interact()
+        tower.inspectTower(tower.tower)
         assertEquals(1, tower.score)
         val director = round(Game.DIRECTOR)
         director.submit(director.routine)
@@ -73,9 +69,10 @@ class GamesTest {
     @Test fun physicalCourseUsesObservedMarkers() {
         val cargo = round(Game.CARGO)
         assertFalse(cargo.physicalMarker(setOf(cargo.bay)))
-        assertTrue(cargo.physicalMarker(setOf(0)))
+        assertFalse(cargo.physicalMarker(setOf(0)))
+        assertTrue(cargo.physicalMarker(setOf(0), liftConfirmed = true))
         assertTrue(cargo.carrying)
-        assertTrue(cargo.physicalMarker(setOf(cargo.bay)))
+        assertTrue(cargo.physicalMarker(setOf(cargo.bay), liftConfirmed = true))
         assertFalse(cargo.carrying)
         assertEquals(1, cargo.score)
     }

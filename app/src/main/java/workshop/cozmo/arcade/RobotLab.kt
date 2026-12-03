@@ -16,7 +16,7 @@ private enum class Block(val label: String) {
 }
 
 @Composable
-internal fun RobotLab(live: LiveRobot?, foreground: Boolean, muted: Boolean) {
+internal fun RobotLab(live: LiveRobot, foreground: Boolean, muted: Boolean) {
     val context = LocalContext.current
     val storage = context.getSharedPreferences("lab", 0)
     val blocks = remember {
@@ -28,10 +28,9 @@ internal fun RobotLab(live: LiveRobot?, foreground: Boolean, muted: Boolean) {
     }
     var opened by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(false) }
-    var demoTap by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("") }
-    val tap = live?.tap
-    val observedTap by rememberUpdatedState(if (live == null) demoTap.toLong() else tap?.second ?: 0L)
+    val tap = live.tap
+    val observedTap by rememberUpdatedState(tap?.second ?: 0L)
     LaunchedEffect(running, foreground, opened) {
         if (!running || !foreground || !opened) {
             running = false
@@ -53,18 +52,18 @@ internal fun RobotLab(live: LiveRobot?, foreground: Boolean, muted: Boolean) {
                         }
                     }
                     Block.WAIT -> delay(1000)
-                    Block.HAPPY -> live?.express(Mood.HAPPY)
-                    Block.ANGRY -> live?.express(Mood.ANGRY)
-                    Block.HEAD -> live?.setHead(0.35f)
-                    Block.LIFT -> live?.setLift(58f)
-                    Block.LIGHT -> live?.cubeIds?.indices?.forEach { live.lightCube(it, 0x24ff99) }
-                    Block.SOUND -> if (!muted) live?.speakChirp(Mood.EXCITED) else Unit
+                    Block.HAPPY -> live.express(Mood.HAPPY)
+                    Block.ANGRY -> live.express(Mood.ANGRY)
+                    Block.HEAD -> live.setHead(0.35f)
+                    Block.LIFT -> live.setLift(58f)
+                    Block.LIGHT -> live.cubeIds?.indices?.forEach { live.lightCube(it, 0x24ff99) }
+                    Block.SOUND -> if (!muted) live.speakChirp(Mood.EXCITED) else Unit
                 }
                 delay(550)
             }
             message = "Sequence finished."
         } finally {
-            live?.stop()
+            live.stop()
             running = false
         }
     }
@@ -92,7 +91,6 @@ internal fun RobotLab(live: LiveRobot?, foreground: Boolean, muted: Boolean) {
                 message = "Sequence saved."
             }) { Text("Save") }
         }
-        if (live == null && running) TextButton(onClick = { demoTap++ }) { Text("Tap demo cube") }
     }
 }
 

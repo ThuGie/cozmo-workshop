@@ -1,6 +1,6 @@
 # Cozmo Workshop
 
-A personal Android arcade and robot companion that talks directly to Anki Cozmo over his local Wi-Fi. The physical robot is the primary target. Demo Mode is optional. The interface uses an original workshop style with high-contrast signals and readable controls for play beside a tabletop course.
+A personal Android arcade and robot companion that talks directly to Anki Cozmo over his local Wi-Fi. The app requires a physical robot. The interface uses an original workshop style with high-contrast signals and readable controls for play beside a tabletop course.
 
 ## Platform
 

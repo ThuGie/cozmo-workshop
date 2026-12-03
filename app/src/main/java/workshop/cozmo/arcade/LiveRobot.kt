@@ -37,7 +37,7 @@ internal class LiveRobot(
     context: Context? = null,
     private val cameraEnabled: Boolean = true,
     private val openSocket: () -> DatagramSocket?
-) : RobotSession {
+) {
     constructor(context: Context, manager: ConnectivityManager, cameraEnabled: Boolean = true) :
         this(context, cameraEnabled, { openCozmoSocket(manager) })
     private data class Command(val id: Int, val payload: ByteArray)
@@ -87,7 +87,6 @@ internal class LiveRobot(
         private set
     var tap by mutableStateOf<Pair<Int, Long>?>(null)
         private set
-    override val capabilities get() = if (connected) setOf("Camera", "Telemetry", "Face", "Audio", "Cubes") else emptySet()
 
     fun connect() {
         if (job?.isCompleted == false) return
@@ -150,24 +149,29 @@ internal class LiveRobot(
         job?.invokeOnCompletion { vision.close(); scope.cancel() } ?: run { vision.close(); scope.cancel() }
     }
 
-    override fun drive(forward: Int, turn: Int) {
+    fun drive(forward: Int, turn: Int) {
         if (!motorReady) return
         drive.set(Drive(forward.coerceIn(-1, 1), turn.coerceIn(-1, 1), now() + 225))
     }
 
     fun leaveCharger() {
         val state = telemetry ?: return
-        if (!connected || state.unsafe) return
-        drive.set(Drive(1, 0, now() + 3000, chargerOrigin = state.x to state.y))
+        if (!connected || !state.onCharger || state.unsafe) return
+        drive.set(Drive(1, 0, now() + 3600, chargerOrigin = state.x to state.y))
     }
 
-    override fun stop() {
+    fun quiesce() {
+        audio.set(null)
+        stop()
+    }
+
+    fun stop() {
         drive.set(null)
         stopRequested = true
         commands.removeIf { it.id in setOf(0x36, 0x37) }
     }
 
-    override fun perform(gesture: Gesture) {
+    fun perform(gesture: Gesture) {
         when (gesture) {
             Gesture.NOD -> setHead(if ((telemetry?.flags ?: 0) and 8 == 0) 0.30f else 0f)
             Gesture.LIFT -> setLift(55f)
@@ -414,10 +418,12 @@ internal class LiveRobot(
                 val request = drive.get()
                 val departure = request?.chargerOrigin
                 val withinDeparture = departure != null && state != null &&
-                    kotlin.math.hypot(state.x - departure.first, state.y - departure.second) < 52f
+                    kotlin.math.hypot(state.x - departure.first, state.y - departure.second) < 78f
                 val shouldDrive = validState && request != null && request.until > time &&
                     (if (departure != null) withinDeparture else state?.onCharger == false)
-                if (stopRequested || moving && !shouldDrive) {
+                val poseInterrupted = !motorReady && pending?.command?.id in setOf(0x36, 0x37)
+                if (!motorReady) commands.removeIf { it.id in setOf(0x36, 0x37) }
+                if (stopRequested || moving && !shouldDrive || poseInterrupted) {
                     stopRequested = false
                     moving = false
                     drive.compareAndSet(request, null)

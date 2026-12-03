@@ -48,13 +48,7 @@ class Round(val game: Game, val level: Int, val cubes: Int, val practice: Boolea
     val remaining get() = (timeLimit - elapsed).coerceAtLeast(0)
     var age = 0
         private set
-    var position = 0
-        private set
-    var heading = 0
-        private set
     var carrying = false
-        private set
-    var inspected = false
         private set
     var feedback = ""
         private set
@@ -64,7 +58,6 @@ class Round(val game: Game, val level: Int, val cubes: Int, val practice: Boolea
     val sequence = mutableListOf<Int>()
     var pattern = makePattern()
         private set
-    val stack = mutableListOf<Int>()
     val tower = (0 until cubes).shuffled(random)
     val routine = List(3 + level) { Gesture.entries.random(random) }
     val go get() = when (game) {
@@ -75,7 +68,6 @@ class Round(val game: Game, val level: Int, val cubes: Int, val practice: Boolea
     val watch get() = game == Game.BEAT && age < pattern.size
     val bay get() = 2 + target * 2
     private var signalDelay = random.nextInt(2, 5)
-    private var lastMove = 0
 
     private fun makePattern() = List(2 + level + round / 2) { random.nextInt(cubes) }
 
@@ -91,7 +83,7 @@ class Round(val game: Game, val level: Int, val cubes: Int, val practice: Boolea
             target = (target + 1) % cubes
             age = 0
         }
-        if (game == Game.DASH && age >= 5 - level) advance(false, "Cozmo reached the finish")
+        if (game == Game.DASH && age >= 5 - level) advance(false, "Heat timed out")
         if (game == Game.BLUFF && age > signalDelay + 2) advance(false, "Cozmo was quicker")
     }
 
@@ -131,52 +123,6 @@ class Round(val game: Game, val level: Int, val cubes: Int, val practice: Boolea
                     if (goal == colors) goal = goal.map { (it + 1) % 3 }
                 }
             }
-            Game.TOWER -> if (stack.size < cubes && cube !in stack) stack.add(cube) else Unit
-            else -> Unit
-        }
-    }
-
-    fun move(forward: Int, turn: Int) {
-        if (done || (game == Game.ROVER && elapsed == lastMove && lastMove != 0)) return
-        if (game == Game.ROVER) {
-            lastMove = elapsed
-            if (!go) {
-                position = (position - 2).coerceAtLeast(0)
-                feedback = "Red light! Two spaces back"
-                return
-            }
-        }
-        heading = (heading + turn).coerceIn(-2, 2)
-        if (forward != 0) position = (position + forward).coerceIn(0, 10)
-        if (game == Game.ROVER && position >= 4 + level * 2) {
-            advance(true, "Course cleared!")
-            position = 0
-        }
-    }
-
-    fun interact() {
-        if (done) return
-        val aligned = position == bay && heading == 0
-        when (game) {
-            Game.SCOUT -> if (aligned) advance(true, "Marker found!") else feedback = "Center the requested marker"
-            Game.PIT -> if (aligned) {
-                advance(true, "Clean lift!")
-                position = 0
-            } else feedback = "Align in the lit bay first"
-            Game.CARGO -> {
-                if (!carrying && position == 0 && heading == 0) {
-                    carrying = true
-                    feedback = "Cargo loaded"
-                } else if (carrying && aligned) {
-                    carrying = false
-                    advance(true, "Delivery complete!")
-                } else feedback = if (carrying) "Line up in the requested bay" else "Load at space 0"
-            }
-            Game.TOWER -> if (stack.size == cubes) {
-                inspected = stack == tower
-                advance(inspected, if (inspected) "Tower verified!" else "Check the order")
-                stack.clear()
-            }
             else -> Unit
         }
     }
@@ -194,11 +140,18 @@ class Round(val game: Game, val level: Int, val cubes: Int, val practice: Boolea
         advance(visible == tower, if (visible == tower) "Tower verified!" else "Check the order")
     }
 
-    fun physicalMarker(markers: Set<Int>): Boolean {
+    fun courseMarkerVisible(markers: Set<Int>): Boolean =
+        (if (game == Game.CARGO && !carrying) 0 else bay) in markers
+
+    fun physicalMarker(markers: Set<Int>, liftConfirmed: Boolean = false): Boolean {
         if (done || game !in setOf(Game.SCOUT, Game.PIT, Game.CARGO)) return false
         val destination = if (game == Game.CARGO && !carrying) 0 else bay
         if (destination !in markers) {
             feedback = "Center marker $destination in the camera"
+            return false
+        }
+        if (game != Game.SCOUT && !liftConfirmed) {
+            feedback = "Cozmo’s lift did not reach its target"
             return false
         }
         if (game == Game.CARGO && !carrying) {

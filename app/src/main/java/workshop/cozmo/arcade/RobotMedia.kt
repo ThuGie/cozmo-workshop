@@ -78,15 +78,57 @@ internal fun encodeCozmoSample(sample: Int): Byte {
     return ((if (pcm < 0) 0x80 else 0) or (exponent shl 4) or mantissa).toByte()
 }
 
-internal fun chirp(mood: Mood): List<ByteArray> = List(5) { packet ->
-    ByteArray(744) { index ->
-        val t = (packet * 744 + index) / 22050.0
-        val frequency = 620 * mood.pitch + 170 * sin(t * 15)
-        val envelope = sin(index * Math.PI / 744)
-        encodeCozmoSample((sin(2 * Math.PI * frequency * t) * 2200 * envelope).toInt())
+internal fun packLeveledSpeech(pcm: IntArray): List<ByteArray> {
+    val peak = pcm.maxOfOrNull { kotlin.math.abs(it) } ?: return emptyList()
+    val threshold = maxOf(128, peak / 18)
+    var active = 0
+    var energy = 0.0
+    for (sample in pcm) {
+        if (kotlin.math.abs(sample) < threshold) continue
+        energy += sample.toDouble() * sample
+        active++
+    }
+    val rms = if (active == 0) 0.0 else kotlin.math.sqrt(energy / active)
+    val scale = if (rms == 0.0) 1.0 else (15000.0 / rms).coerceIn(1.0, 10.0)
+    return List((pcm.size + 743) / 744) { frame ->
+        ByteArray(744) { index ->
+            val sample = pcm.getOrElse(frame * 744 + index) { 0 }
+            // Soft limiting raises speech level without hard clipping its transients.
+            encodeCozmoSample((29000.0 * kotlin.math.tanh(sample * scale / 29000.0)).toInt())
+        }
     }
 }
 
+private data class ChirpNote(val from: Double, val to: Double, val frames: Int)
+
+internal fun chirp(mood: Mood): List<ByteArray> {
+    val notes = when (mood) {
+        Mood.HAPPY -> listOf(ChirpNote(520.0, 730.0, 3), ChirpNote(820.0, 1060.0, 5))
+        Mood.SAD -> listOf(ChirpNote(600.0, 390.0, 9), ChirpNote(410.0, 300.0, 6))
+        Mood.ANGRY -> listOf(ChirpNote(210.0, 290.0, 4), ChirpNote(255.0, 190.0, 5))
+        Mood.SURPRISED -> listOf(ChirpNote(420.0, 1220.0, 6), ChirpNote(1100.0, 880.0, 4))
+        Mood.SLEEPY -> listOf(ChirpNote(300.0, 245.0, 11))
+        Mood.CURIOUS -> listOf(ChirpNote(460.0, 680.0, 5), ChirpNote(540.0, 760.0, 5))
+        Mood.EXCITED -> listOf(ChirpNote(520.0, 670.0, 3), ChirpNote(710.0, 920.0, 3), ChirpNote(850.0, 1260.0, 5))
+    }
+    var phase = 0.0
+    return buildList {
+        for ((index, note) in notes.withIndex()) {
+            if (index > 0) add(ByteArray(744))
+            val samples = note.frames * 744
+            repeat(note.frames) { frame ->
+                add(ByteArray(744) { sample ->
+                    val progress = (frame * 744 + sample).toDouble() / samples
+                    val frequency = note.from + (note.to - note.from) * progress
+                    phase += 2 * Math.PI * frequency / 22050.0
+                    val envelope = sin(Math.PI * progress)
+                    val tone = sin(phase) + 0.24 * sin(phase * 2)
+                    encodeCozmoSample((tone * envelope * 12200).toInt())
+                })
+            }
+        }
+    }
+}
 internal class CameraAssembler {
     private var frame = 0
     private var next = 0

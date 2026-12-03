@@ -96,6 +96,7 @@ class TransportInstrumentation : Instrumentation() {
     }
 
     private fun verifyPhysicalMedia(robot: LiveRobot): String {
+        robot.setSpeakerVolume(90)
         val visionReady = observe { robot.detection.fresh }
         val labelsReady = observe(2600) { robot.sceneLabels.isNotEmpty() }
         lateinit var speech: OfflineSpeech
@@ -104,6 +105,10 @@ class TransportInstrumentation : Instrumentation() {
             SystemClock.sleep(900)
             kotlinx.coroutines.runBlocking { speech.synthesize("Hello, I am Cozmo.", Mood.HAPPY) }
         } finally { speech.close() }
+        robot.speakChirp(Mood.HAPPY)
+        SystemClock.sleep(650)
+        robot.speakChirp(Mood.CURIOUS)
+        SystemClock.sleep(650)
         val spoken = if (words.isEmpty()) "offline TTS voice did not synthesize"
         else {
             val before = robot.audioFramesPlayed

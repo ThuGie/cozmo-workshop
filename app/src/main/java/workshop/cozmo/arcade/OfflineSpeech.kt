@@ -87,16 +87,20 @@ internal fun encodeWave(bytes: ByteArray): List<ByteArray> {
             if (channels !in 1..2 || rate !in 8000..96000) return emptyList()
             val samples = count / (channels * 2)
             val converted = (samples * 22050L / rate).toInt().coerceAtMost(22050 * 12)
-            return List((converted + 743) / 744) { frame ->
-                ByteArray(744) { index ->
-                    val sample = frame * 744 + index
-                    if (sample >= converted) 0
-                    else {
-                        val input = (sample.toLong() * rate / 22050).toInt().coerceAtMost(samples - 1)
-                        encodeCozmoSample(data.getShort(offset + input * channels * 2).toInt())
-                    }
+            if (converted == 0) return emptyList()
+            val pcm = IntArray(converted) { index ->
+                val source = index.toLong() * rate
+                val input = (source / 22050).toInt()
+                val next = (input + 1).coerceAtMost(samples - 1)
+                val fraction = source % 22050
+                fun mono(at: Int): Int {
+                    val base = offset + at * channels * 2
+                    val left = data.getShort(base).toInt()
+                    return if (channels == 1) left else (left + data.getShort(base + 2).toInt()) / 2
                 }
+                ((mono(input) * (22050 - fraction) + mono(next) * fraction) / 22050).toInt()
             }
+            return packLeveledSpeech(pcm)
         }
         offset += count + (count and 1)
     }

@@ -174,6 +174,10 @@ internal class LiveRobot(context: Context? = null, private val openSocket: () ->
         if (face.size <= 188) offer(0x97, little(face.size + 2).putShort(face.size.toShort()).put(face).array())
     }
 
+    fun setSpeakerVolume(percent: Int) {
+        if (connected) offer(0x64, little(2).putShort((percent.coerceIn(0, 100) * 65535 / 100).toShort()).array())
+    }
+
     fun speakChirp(mood: Mood) = speakSamples(chirp(mood))
 
     fun speakSamples(frames: List<ByteArray>) {

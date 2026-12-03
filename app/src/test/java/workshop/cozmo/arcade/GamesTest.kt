@@ -89,4 +89,10 @@ class GamesTest {
             256 to 0x10, -257 to 0x90, 1024 to 0x30, 32767 to 0x7f, -32768 to 0xff)
         for ((pcm, expected) in vectors) assertEquals("PCM $pcm", expected, encodeCozmoSample(pcm).toInt() and 255)
     }
+    @Test fun speechLevelingRaisesQuietPcmAndPadsWithCozmoSilence() {
+        val frame = packLeveledSpeech(intArrayOf(800, -800, 0)).single()
+        assertTrue((frame[0].toInt() and 0x7f) > (encodeCozmoSample(800).toInt() and 0x7f))
+        assertTrue(frame[1].toInt() < 0)
+        assertTrue(frame.drop(2).all { it == 0.toByte() })
+    }
 }

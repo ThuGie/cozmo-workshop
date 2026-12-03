@@ -118,6 +118,10 @@ private fun Workshop(robot: SimulatedRobot, live: LiveRobot, localCompanion: Loc
     var game by remember { mutableStateOf<Game?>(null) }
     var muted by remember { mutableStateOf(preferences.getBoolean("muted", false)) }
     var reduced by remember { mutableStateOf(preferences.getBoolean("reduced", false)) }
+    var volume by remember { mutableIntStateOf(preferences.getInt("robot-volume", 85)) }
+    LaunchedEffect(live.connected) {
+        if (live.connected) live.setSpeakerVolume(volume)
+    }
     BackHandler(game != null || page !in setOf("Arcade", "Connect")) {
         if (game != null) game = null else page = "Arcade"
     }
@@ -162,7 +166,11 @@ private fun Workshop(robot: SimulatedRobot, live: LiveRobot, localCompanion: Loc
                             }
                         }
                         page == "Explorer" -> Explorer(robot, physical, foreground)
-                        page == "Companion" -> Companion(robot, physical, localCompanion, muted, foreground)
+                        page == "Companion" -> Companion(robot, physical, localCompanion, muted, foreground, volume) { level ->
+                            volume = level
+                            preferences.edit().putInt("robot-volume", level).apply()
+                            live.setSpeakerVolume(level)
+                        }
                         else -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Title("Connect Cozmo")
                             Text("Power on Cozmo, close the stock app, and join the Wi-Fi network shown on his face.")
@@ -176,6 +184,11 @@ private fun Workshop(robot: SimulatedRobot, live: LiveRobot, localCompanion: Loc
                             if (live.connected) {
                                 Text("${live.cubeIds.size} connected · ${live.discoveredCubes} found · ${live.rememberedCubes} remembered")
                                 OutlinedButton(onClick = live::discoverCubes) { Text("Find cubes") }
+                                RobotVolume(volume) { level ->
+                                    volume = level
+                                    preferences.edit().putInt("robot-volume", level).apply()
+                                    live.setSpeakerVolume(level)
+                                }
                                 Button(onClick = { demo = false; page = "Arcade" }) { Text("Open arcade") }
                             }
                             OutlinedButton(onClick = {
@@ -586,7 +599,10 @@ private fun GestureChooser(steps: MutableList<Gesture>) {
 }
 
 @Composable
-private fun Companion(robot: SimulatedRobot, live: LiveRobot?, local: LocalCompanion, muted: Boolean, foreground: Boolean) {
+private fun Companion(
+    robot: SimulatedRobot, live: LiveRobot?, local: LocalCompanion, muted: Boolean,
+    foreground: Boolean, volume: Int, onVolume: (Int) -> Unit
+) {
     val context = LocalContext.current
     val speech = remember { OfflineSpeech(context) }
     val scope = rememberCoroutineScope()
@@ -653,6 +669,7 @@ private fun Companion(robot: SimulatedRobot, live: LiveRobot?, local: LocalCompa
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Title("Companion")
         MoodFace(expression, Modifier.fillMaxWidth().height(140.dp))
+        if (live?.connected == true) RobotVolume(volume, onVolume)
         Column {
             Mood.entries.chunked(4).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -766,6 +783,16 @@ private fun Companion(robot: SimulatedRobot, live: LiveRobot?, local: LocalCompa
                 response = CompanionReply("Routine saved.", "Happy")
             }) { Text("Save") }
         }
+    }
+}
+
+@Composable
+private fun RobotVolume(volume: Int, onChange: (Int) -> Unit) {
+    var selected by remember(volume) { mutableFloatStateOf(volume.toFloat()) }
+    Column {
+        Text("Robot speaker ${selected.toInt()}%")
+        Slider(value = selected, onValueChange = { selected = it }, valueRange = 0f..100f,
+            onValueChangeFinished = { onChange(selected.toInt()) })
     }
 }
 

@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
 private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground: Boolean) {
     val preferences = LocalContext.current.getSharedPreferences("workshop", 0)
     val session = (LocalContext.current.applicationContext as WorkshopApplication).session
+    var kidsMode by remember { mutableStateOf(preferences.getBoolean("kids-view",true)) }
     var page by remember { mutableStateOf("Home") }
     var returnAfterExplorer by remember { mutableStateOf(false) }
     fun leaveExplorer() {
@@ -119,6 +120,25 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
         else if(page=="Explorer" && tab!="Explorer") leaveExplorer()
         game=null;page=tab
     }
+    fun changeView(kids: Boolean) {
+        if(game!=null) leaveExtraGame()
+        if(page=="Explorer") leaveExplorer()
+        page="Home"
+        preferences.edit().putBoolean("kids-view",kids).apply()
+        kidsMode=kids
+    }
+    SideEffect {
+        (context as? android.app.Activity)?.let { activity ->
+            androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView).apply {
+                isAppearanceLightStatusBars=kidsMode
+                isAppearanceLightNavigationBars=kidsMode
+            }
+        }
+    }
+    if(kidsMode) {
+        MaterialTheme(colorScheme=KidsColors) { KidsWorkshop(session) { changeView(false) } }
+        return
+    }
     Surface(modifier = Modifier.fillMaxSize(), color = Ink) {
         BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
         val wide=maxWidth>=600.dp
@@ -134,7 +154,8 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
         Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("Cozmo Workshop",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                Text("Advanced",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                TextButton(onClick={ changeView(true) }) { Text("Kids view") }
                 IconButton(onClick={
                     if(game!=null) leaveExtraGame()
                     if(page=="Explorer") leaveExplorer()
@@ -157,7 +178,7 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                     }
                     game = null; page = "Connect"
                 }) {
-                    Text(if (session.active) "Disconnect" else "Connect Cozmo")
+                    Text(if (session.active) "Disconnect" else "Connect")
                 }
             }
             if (ready) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,

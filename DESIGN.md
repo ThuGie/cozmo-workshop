@@ -9,3 +9,11 @@ Use native Material type roles, 48 dp controls, 16 dp surface radii, 8/12/16/20 
 Games use descriptive rows with prerequisites. The songbook has search and unlocked/all filtering. Settings are available online and offline and group sound, screen motion, autonomous movement, personality and charger memory. Reduced motion applies to app animation, independently of robot movement.
 
 Render evidence comes from the actual Android app on an emulator without mock robot state; robot operation must be verified separately on physical hardware.
+
+## Kids view
+
+Kids view is the default, with a persistent switch to Advanced and back. It uses warm cream, deep teal text, mint, peach, honey and lavender picture-button surfaces. Independently generated matte-clay illustrations live in drawable-nodpi: the original rounded robot friend plus play blocks, cube snack, care tools, music and a waving robot. These are illustrative interface artwork, not photographs or live robot observations.
+
+Home presents one primary wake/freeplay action and four large picture choices. Navigation has Home, Play and Music. Game names use one short instruction; care uses step-by-step language; music shows four unlocked songs at a time with More songs. Numeric needs, Sparks counts, model setup, diagnostics, manual driving and the full song/activity catalogs remain in Advanced. Stop remains explicit and visible whenever connected. Switching views does not own motors or reset the session.
+
+Use native Material type roles, 52–60 dp primary controls, generous picture targets, readable text independent of images, and scrolling for accessibility text sizes. No background animations, advertisements, fake connected state or invented sensor feedback. Mode preference persists locally without changing existing scores, needs, profiles or robot permissions.

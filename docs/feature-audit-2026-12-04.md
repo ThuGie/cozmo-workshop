@@ -44,3 +44,12 @@ Home now presents Cozmo's actual activity/expression, labelled needs, rewards an
 The movement preference now persists and is honored at startup. Manual Explorer control is interrupted by hazard/stale-state ownership changes, and leaving Explorer restores only previously active Freeplay while manual ownership remains. Stop/disconnect do not silently restore it.
 
 A live session through a transparent emulator-to-PC-to-robot UDP relay confirmed firmware 2457, actual charger contact state, automatic departure to about 66 mm of odometric travel, lift position changes to about 49 mm, and transmission of replacement song/vocal frames. These are narrow observations, not full acceptance. The camera stream arrived but did not decode: comparison with the primary protocol reference exposed malformed color JPEG SOF/SOS lengths (332-byte header instead of 334). The header was corrected; the grayscale header already matched. The Wi-Fi link dropped before physical confirmation of the camera fix, so decoded live color images and resulting autonomous exploration remain unverified. Sound packet traffic does not establish audible quality.
+
+## Kids / Advanced design — 0.3.2
+
+Kids view is now the persisted default: six original generated illustrations, a warm cream theme, large Play/Snack/Care/Tricks picture choices, and just Home/Play/Music navigation. Instructions are short; each music page shows four unlocked songs. Adult-oriented camera controls, model import, numeric needs/currency, diagnostics, scores and the full catalogs remain in Advanced. Both views keep explicit Stop and the same session-owned behavior; changing views does not cancel activities or reset personality. Existing scores, settings and profiles are preserved.
+
+Artwork is original UI illustration, not observed robot imagery or a stock-app copy. All assets are bundled for offline use. The update adds no test files or simulated robot state.
+
+
+Kids/Advanced screens were visually reviewed in the actual Android app on an emulator without mock robot state: Home, Play, Music, the Advanced round-trip, 1.3 text scaling and a wide navigation-rail layout. Android build passed. No test files were added or run for this design pass. Hardware behavior was not reverified by these UI captures.

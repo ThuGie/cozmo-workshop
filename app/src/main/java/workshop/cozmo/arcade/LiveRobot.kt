@@ -66,6 +66,11 @@ internal class LiveRobot(
     )
     private data class Sent(val sequence: Int, val command: Command, val at: Long, val lastSequence: Int = sequence)
 
+    private val networkManager=context?.getSystemService(ConnectivityManager::class.java)
+    private val hostBridgeAllowed=context?.let {
+        it.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0 &&
+            android.os.Build.HARDWARE in setOf("ranchu","goldfish")
+    } == true
     private val soundSettings=context?.getSharedPreferences("workshop",0)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
@@ -131,9 +136,13 @@ internal class LiveRobot(
     fun firstTapAfter(after: Long, allowed: Set<Int>? = null): Pair<Int,Long>? = synchronized(tapHistory) {
         tapHistory.firstOrNull { it.second>after && (allowed==null || it.first in allowed) }
     }
+    var connecting by mutableStateOf(false)
+        private set
+
     fun connect() {
         if (job?.isCompleted == false) return
-        status = "Connecting…"
+        connecting = true
+        status = "Connecting to Cozmo…"
         synchronized(tapHistory) { tapHistory.clear() }
         tap=null
         cubeMotion=null;cubeMovements=emptyMap()
@@ -151,11 +160,12 @@ internal class LiveRobot(
                     it.soTimeout = 28
                     exchange(it)
                 }
-            } catch (_: java.io.IOException) {
-                status = "Robot connection interrupted."
+            } catch (failure: java.io.IOException) {
+                status = "Robot connection interrupted: ${failure.localizedMessage ?: failure.javaClass.simpleName}"
             } catch (_: SecurityException) {
                 status = "Android denied access to Cozmo’s Wi-Fi."
             } finally {
+                connecting = false
                 running = false
                 motorReady = false
                 connected = false
@@ -367,6 +377,7 @@ internal class LiveRobot(
         var expected = 1
         var ack = 0
         var pending: Sent? = null
+        var lastNetworkCheck = 0L
         var lastHeard = now()
         var lastState = 0L
         var lastReset = 0L
@@ -475,6 +486,7 @@ internal class LiveRobot(
                         state.getShort(88).toInt() and 65535, state.getInt(4))
                     lastState = now()
                     telemetryAt = lastState
+                    connecting = false
                     status = firmware
                     if (propSlots) {
                         val active = state.getInt(76) and 0x10 != 0
@@ -579,13 +591,24 @@ internal class LiveRobot(
         try {
             while (running) {
                 val time = now()
+                if(!hostBridgeAllowed && networkManager!=null && time-lastNetworkCheck>500) {
+                    lastNetworkCheck=time
+                    if(cozmoNetwork(networkManager)==null) {
+                        status="Cozmo’s Wi-Fi disconnected. Rejoin his Wi-Fi in Settings, then try again."
+                        break
+                    }
+                }
                 if (!connected && time - lastReset >= 450) {
                     send(Wire.frame(1, 1))
                     lastReset = time
                 }
                 if ((!connected && time - start > 4500) || time - lastHeard > 1700 && connected ||
-                    connected && firmware.isEmpty() && time - start > 6000) {
-                    status = "Cozmo stopped responding."
+                    connected && firmware.isEmpty() && time - start > 6000 ||
+                    connected && lastState == 0L && time - start > 10000) {
+                    status = if (!connected) "Cozmo did not answer. Check his charger and Wi-Fi, close other Cozmo apps, then retry."
+                        else if (firmware.isEmpty()) "Cozmo connected but did not send his firmware. Retry the connection."
+                        else if (lastState == 0L) "Cozmo connected but did not send robot state. Disconnect other Cozmo apps and retry."
+                        else "Cozmo stopped responding. Check Wi-Fi and retry."
                     break
                 }
                 if (connected && time - lastPing > 250) {
@@ -737,12 +760,7 @@ internal class LiveRobot(
     private companion object {
         @Suppress("DEPRECATION")
         fun openCozmoSocket(manager: ConnectivityManager,allowHostBridge: Boolean=false): DatagramSocket? {
-            val network = manager.allNetworks.firstOrNull { candidate ->
-                manager.getNetworkCapabilities(candidate)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
-                    manager.getLinkProperties(candidate)?.linkAddresses?.any {
-                        it.address.hostAddress?.startsWith("172.31.1.") == true
-                    } == true
-            }
+            val network = cozmoNetwork(manager)
             // Android emulator -> host relay -> physical Cozmo. No fake peer or data.
             if(network==null) {
                 if(!allowHostBridge) return null
@@ -758,5 +776,12 @@ internal class LiveRobot(
                 throw failure
             }
         }
+        @Suppress("DEPRECATION")
+        fun cozmoNetwork(manager: ConnectivityManager): android.net.Network? = manager.allNetworks.firstOrNull { candidate ->
+                manager.getNetworkCapabilities(candidate)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
+                    manager.getLinkProperties(candidate)?.linkAddresses?.any {
+                        it.address.hostAddress?.startsWith("172.31.1.") == true
+                    } == true
+            }
     }
 }

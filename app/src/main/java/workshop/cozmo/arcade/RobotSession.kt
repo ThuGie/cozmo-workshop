@@ -31,6 +31,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private var lastSave = 0L
     private var previousState: Telemetry? = null
     private var previouslyConnected=false
+    private var previousConnectionStatus=""
     private var lastPoke = 0L
     private var lastPokeReaction = 0L
     private var lastSocialAt = 0L
@@ -148,6 +149,11 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         loop = scope.launch {
             while (isActive) {
                 val now = SystemClock.elapsedRealtime()
+                if(robot.status != previousConnectionStatus) {
+                    previousConnectionStatus=robot.status
+                    trace("Connection: ${robot.status}")
+                    android.util.Log.i("CozmoConnection",robot.status)
+                }
                 if(now-lastEmotionTick>=250) { emotions.tick(now);lastEmotionTick=now }
                 if(lastTick==0L || !robot.connected) lastTick=now
                 else if(now-lastTick>=1000) {

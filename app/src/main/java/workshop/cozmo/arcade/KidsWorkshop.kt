@@ -34,18 +34,31 @@ internal val KidsColors=lightColorScheme(
 internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
     val context=LocalContext.current
     var page by remember { mutableStateOf("Home") }
-    var connecting by remember { mutableStateOf(false) }
+    val connecting=session.robot.connecting
+    var connectionError by remember { mutableStateOf<String?>(null) }
+    fun wakeCozmo() {
+        connectionError=null
+        session.allowFreeplayMovement(true)
+        page="Connect"
+        try {
+            context.startForegroundService(Intent(context,RobotSessionService::class.java).setAction("connect"))
+        } catch (failure: RuntimeException) {
+            connectionError="Could not start Cozmo: ${failure.localizedMessage ?: failure.javaClass.simpleName}"
+        }
+    }
     var songPage by remember { mutableIntStateOf(0) }
     val connected=session.robot.connected
     val ready=connected && session.robot.telemetryFresh && session.robot.telemetry?.blocked==false
     val canPlay=ready && !session.busy
-    LaunchedEffect(connected) { if(connected) { connecting=false;if(page=="Connect") page="Home" } }
-    LaunchedEffect(connecting) { if(connecting) { kotlinx.coroutines.delay(8000);connecting=false } }
+    LaunchedEffect(connected,session.robot.telemetryFresh) {
+        if(connected && session.robot.telemetryFresh && page=="Connect") page="Home"
+    }
     BackHandler(page!="Home") { page="Home" }
     val status=when {
         !connected -> "Let’s get Cozmo ready!"
         session.robot.telemetry?.pickedUp==true -> "Put me on the floor"
         session.robot.telemetry?.unsafe==true -> "I need a grown-up’s help"
+        session.wakingUp -> "Waking up…"
         session.robot.telemetry?.onCharger==true -> "On my charger"
         session.busy -> "Let’s play!"
         session.autonomous -> "Playing by myself"
@@ -90,11 +103,11 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                             if(wide) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(16.dp)) {
                                 Image(painterResource(R.drawable.kids_hero),null,Modifier.weight(.4f).height(108.dp),contentScale=ContentScale.Fit)
                                 Column(Modifier.weight(.6f),verticalArrangement=Arrangement.spacedBy(12.dp)) {
-                                    KidGreeting(session,connected) { page="Connect" }
+                                    KidGreeting(session,connected) { wakeCozmo() }
                                 }
                             } else {
                                 Image(painterResource(R.drawable.kids_hero),null,Modifier.fillMaxWidth().height(172.dp),contentScale=ContentScale.Fit)
-                                KidGreeting(session,connected) { page="Connect" }
+                                KidGreeting(session,connected) { wakeCozmo() }
                             }
                             session.invitation?.let { invitation ->
                                 Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(16.dp)) {
@@ -118,14 +131,18 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                         }
                         "Connect" -> {
                             KidPageTitle("Get a grown-up",R.drawable.kids_hero)
-                            Text("Put Cozmo on his charger.",style=MaterialTheme.typography.titleMedium)
+                            Text("Put Cozmo on his charger with clear floor ahead. Wake up starts moving Freeplay.",style=MaterialTheme.typography.titleMedium)
                             Text("Join the Wi-Fi shown on his face.",style=MaterialTheme.typography.titleMedium)
                             OutlinedButton(onClick={ context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) { Text("Open Wi-Fi") }
-                            Button(onClick={
-                                connecting=true
-                                context.startForegroundService(Intent(context,RobotSessionService::class.java).setAction("connect"))
-                            },enabled=!connecting,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) { Text(if(connecting) "Waking up…" else "Wake up Cozmo") }
+                            Text(connectionError ?: session.robot.status,style=MaterialTheme.typography.bodyLarge,
+                                color=if(!connecting && !connected && session.active) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+                            Button(onClick={ wakeCozmo() },enabled=!connecting,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {
+                                Text(if(connecting) "Connecting to Cozmo…" else if(session.active) "Try again" else "Wake up Cozmo")
+                            }
                             if(connecting) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            if(session.active) OutlinedButton(onClick={
+                                context.stopService(Intent(context,RobotSessionService::class.java))
+                            },modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) { Text("Cancel and disconnect") }
                             Text("Keep other Cozmo apps closed.",style=MaterialTheme.typography.bodyMedium)
                         }
                         "Play" -> {
@@ -196,11 +213,18 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
 @Composable
 private fun KidGreeting(session: RobotSession,connected: Boolean,onConnect: ()->Unit) {
     Text(if(connected) "What shall we do?" else "Hello, little friend!",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-    if(!connected) Button(onClick=onConnect,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {
-        Text("Wake up Cozmo",style=MaterialTheme.typography.titleMedium)
+    if(!connected) {
+        if(session.active) Text(session.robot.status,style=MaterialTheme.typography.bodyMedium)
+        Button(onClick=onConnect,enabled=!session.robot.connecting,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {
+            Text(if(session.robot.connecting) "Connecting…" else "Wake up Cozmo",style=MaterialTheme.typography.titleMedium)
+        }
+    } else if(session.wakingUp) {
+        Text("Waking up…",style=MaterialTheme.typography.titleMedium)
+        LinearProgressIndicator(Modifier.fillMaxWidth())
     } else if(!session.busy) {
+        if(!session.autonomous && session.activity!="Paused") Text(session.activity,style=MaterialTheme.typography.bodyMedium)
         Button(onClick={
-            if(session.robot.telemetry?.onCharger==true) session.departCharger()
+            if(session.robot.telemetry?.onCharger==true) { session.allowFreeplayMovement(true);session.departCharger() }
             else if(session.autonomous) session.pause("Freeplay paused") else session.resume()
         },enabled=session.robot.telemetryFresh && session.robot.telemetry?.unsafe==false,
             modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {

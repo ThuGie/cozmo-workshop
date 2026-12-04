@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         live = (application as WorkshopApplication).session.robot
-        localCompanion = LocalCompanion(applicationContext)
+        localCompanion = (application as WorkshopApplication).session.companion
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
@@ -63,7 +63,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() { super.onResume(); foreground = true }
     override fun onPause() { foreground = false; if (!(application as WorkshopApplication).session.autonomous && !(application as WorkshopApplication).session.busy) live.quiesce(); super.onPause() }
-    override fun onDestroy() { cleanup.launch { localCompanion.close() }; super.onDestroy() }
+    override fun onDestroy() { super.onDestroy() }
 }
 
 @Composable
@@ -555,10 +555,10 @@ private fun Companion(
     val session = (context.applicationContext as WorkshopApplication).session
     val speech = remember { OfflineSpeech(context) }
     val scope = rememberCoroutineScope()
-    var prepared by remember { mutableStateOf(false) }
+    var prepared by remember { mutableStateOf(local.ready) }
     var loading by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    var modelStatus by remember { mutableStateOf(if (local.installed) "Model imported" else "Scripted replies") }
+    var modelStatus by remember { mutableStateOf(if (local.ready) "On-device replies" else if (local.installed) "Model imported" else "Scripted replies") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             loading = true
@@ -571,7 +571,13 @@ private fun Companion(
             finally { loading = false }
         }
     }
-    DisposableEffect(speech) { onDispose { speech.close() } }
+    val returnToFreeplay = remember { session.autonomouslyEngaged }
+    var companionToken by remember { mutableStateOf<Long?>(null) }
+    fun takeControl(): Long = session.takeover(ControlOwner.ACTIVITY).also { companionToken = it }
+    DisposableEffect(speech) { onDispose {
+        speech.close()
+        if (returnToFreeplay && companionToken?.let { session.owns(it, ControlOwner.ACTIVITY) } == true) session.resume()
+    } }
     var expression by remember { mutableStateOf(Mood.HAPPY) }
     var soundboard by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
@@ -585,7 +591,7 @@ private fun Companion(
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     row.forEach { item ->
                         FilterChip(expression == item, {
-                            session.takeover(ControlOwner.ACTIVITY)
+                            takeControl()
                             expression = item
                             live.express(item)
                             if (!muted) live.speakChirp(item)
@@ -602,7 +608,7 @@ private fun Companion(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { cue ->
                         OutlinedButton(enabled = !muted && live.connected, onClick = {
-                            session.takeover(ControlOwner.ACTIVITY)
+                            takeControl()
                             expression = cue.mood
                             live.express(cue.mood)
                             live.playCue(cue)
@@ -623,17 +629,18 @@ private fun Companion(
         OutlinedTextField(message, { message = it.take(160) }, label = { Text("Say something to Cozmo") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
         Button(enabled = message.isNotBlank() && !asking, onClick = {
-            val requestToken = session.takeover(ControlOwner.ACTIVITY)
+            val requestToken = takeControl()
             val prompt = message
             val detected = live.detection.takeIf { it.fresh }
             val scene = if (detected == null) "Camera observations unavailable"
-                else "${detected.faces} visible faces, course markers ${detected.markers.sorted()}, scene labels ${live.sceneLabels}"
+                else "${detected.faces} visible faces, course markers ${detected.markers.sorted()}"
             message = ""
             asking = true
             scope.launch {
                 try {
                     val fallback = ScriptedResponder.reply(prompt, if (live.telemetry?.charging == true) "Charging" else "Ready")
                     val generated = if (prepared) local.reply(prompt, expression, scene) else null
+                    modelStatus = if (prepared) local.replyStatus else "Scripted reply · model not enabled"
                     response = generated?.let { CompanionReply(it, expression.label) } ?: fallback
                     if (!muted) {
                         val frames = speech.synthesize(response.text, expression)
@@ -646,7 +653,7 @@ private fun Companion(
         }) { Text(if (asking) "Thinking…" else "Say it") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = message.isNotBlank() && !muted && !asking, onClick = {
-                val requestToken = session.takeover(ControlOwner.ACTIVITY)
+                val requestToken = takeControl()
                 val words = message
                 message = ""
                 asking = true
@@ -662,6 +669,13 @@ private fun Companion(
 
         }
         Text(modelStatus, color = Mint)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked=session.personalityEnabled, onCheckedChange=session::enablePersonality)
+            Text("Spontaneous personality")
+        }
+        Text(session.personalityStatus)
+        if(session.personalityLine.isNotBlank()) Text(session.personalityLine, color=Mint)
+        Text("Uses the imported local model to comment on fresh observations and chosen activities during Freeplay.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = !asking && !loading, onClick = { picker.launch(arrayOf("*/*")) }) {
                 Text("Import local model")

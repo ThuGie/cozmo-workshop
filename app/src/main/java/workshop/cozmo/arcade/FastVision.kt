@@ -37,6 +37,10 @@ internal class FastVision(private val scope: CoroutineScope, context: Context?) 
     private val labeler = context?.let { lazy { ImageLabeling.getClient(
         ImageLabelerOptions.Builder().setConfidenceThreshold(0.65f).build()) } }
     private var labelTime = 0L
+    private var labelledAt = 0L
+    private var previousLabels = emptySet<String>()
+    private var groundedLabels = emptyList<String>()
+    val freshLabels get() = groundedLabels.takeIf { SystemClock.elapsedRealtime()-labelledAt in 0..2500 }.orEmpty()
     private var petCandidate: PetObservation?=null
     private var confirmedPet by mutableStateOf<PetObservation?>(null)
     val pet get()=confirmedPet?.takeIf { SystemClock.elapsedRealtime()-it.at in 0..2500 }
@@ -109,6 +113,10 @@ internal class FastVision(private val scope: CoroutineScope, context: Context?) 
                         .addOnSuccessListener { predictions ->
                             if(!closed && token==generation && time==labelTime) {
                                 labels=predictions.take(3).map { it.text }
+                                val confident=predictions.filter { it.confidence>=.8f }.map { it.text }.toSet()
+                                groundedLabels=confident.intersect(previousLabels).take(3)
+                                previousLabels=confident
+                                labelledAt=time
                                 val label=predictions.firstOrNull { it.confidence>=.8f && it.text.lowercase() in setOf("cat","dog") }
                                 val current=label?.let { PetObservation(if(it.text.equals("cat",true)) PetKind.CAT else PetKind.DOG,it.confidence,time) }
                                 val before=petCandidate
@@ -150,6 +158,7 @@ internal class FastVision(private val scope: CoroutineScope, context: Context?) 
         generation++
         worker?.cancel()
         labelTime = 0L
+        previousLabels=emptySet();groundedLabels=emptyList();labelledAt=0L
         labels = emptyList();petCandidate=null;confirmedPet=null
         people?.clearFrame()
         cubes?.invalidate()

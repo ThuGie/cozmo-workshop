@@ -91,6 +91,7 @@ internal class LiveRobot(
     fun cubeType(id: Int) = cubeTypes[id]
     val familiarFaces get() = vision.people
     val sceneLabels get() = vision.labels
+    val groundedSceneLabels get() = vision.freshLabels
     @Volatile private var running = false
     @Volatile private var motorReady = false
     @Volatile private var stopRequested = false

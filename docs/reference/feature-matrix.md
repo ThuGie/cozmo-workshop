@@ -11,7 +11,7 @@ All original evidence below is **configuration-derived** unless explicitly marke
 | Disconnect/process death | Runtime semantics inferred | Incomplete | Non-sticky service, cancellation, no automatic motor restart | Reconnection remains explicit |
 | Freeplay activity selection | activities/freeplay; behavior_system_config | Incompatible screen-bound reactions | Persistent scored selection, cooldowns, repetition history, interruptible activities | Entire original hierarchy not ported |
 | Looking, blinking, attention | NothingToDo, acknowledgeFace, interactWithFaces | Static moods with periodic blink | Animated gaze, openness, blinking, head motion, attention cues | Nineteen controls supported with newly authored shapes; original clips are not reproduced |
-| Exploration | activities/freeplay/hiking | Missing | Short bounded steps/turns; camera and odometry interruption | Full map, obstacle reconstruction and route planning absent |
+| Exploration | activities/freeplay/hiking | Missing | Closed-loop exploration, bounded local A* routes, temporal visual obstacles and visited cells | Local map only; physical calibration, drift and obstacle performance unverified |
 | Pet reactions | reactionTrigger_behavior_map PetInitialDetection; ReactToPet; petdetection animation groups | Missing | Two fresh high-confidence offline cat/dog classifications trigger authored voice, eyes and lift response; no inferred pet position | Classifier and physical response unverified; original detection/choreography differs |
 | Familiar greetings | interactWithFaces, face_events | Incomplete | Position-aware gaze, local identities, spoken familiar names | Recognition and name intelligibility unverified |
 | Face enrollment/deletion | meetCozmo/enrollFace, respondToRenameFace | Reusable | Preserved in Meet Cozmo; profiles unchanged | Original face-album transfer not supported |
@@ -19,10 +19,10 @@ All original evidence below is **configuration-derived** unless explicitly marke
 | Play invitations | requestGame behaviors | Missing | Autonomous Quick Tap, Memory Match, Keepaway invitations; accepted invitation is free | Original request animations and acceptance gestures differ |
 | Boredom, fatigue and sleep | needs behaviors, NothingToDo | Incomplete | Rest selection, yawn/sleep voices, user sleep and explicit wake | Original sleep repertoire not complete |
 | Cube discovery/identity | Existing transport; cube configs | Reusable | Discovery, persistent cube type, movement/stop/tap events | Cube radio/battery variation unverified |
-| Camera calibration | Read-only factory NV CameraCalib; PyCozmo protocol | Missing | Reads factory focal lengths and optical center | Distortion/extrinsics absent |
+| Camera calibration | Read-only factory NV CameraCalib; PyCozmo protocol | Missing | Reads factory intrinsics and eight distortion coefficients; native head/camera geometry included | Physical reprojection/calibration accuracy unverified |
 | Cube marker detection | Stock native vision; implementation details unknown | Missing | Learned printed-face templates, quadrilateral matching, four rotations, ambiguity rejection | Automatic two-pulse LED association learns printed faces; built-in dictionary remains absent |
 | Cube poses | Native vision inferred | Missing | Planar PnP, reprojection rejection, confidence and freshness | Geometric calibration unverified |
-| Approach/alignment | Drive-to-object behaviors | Missing | Closed-loop bearing/range alignment with bounded timeout and fresh pose requirement | No path planner; clear approach required |
+| Approach/alignment | Drive-to-object behaviors | Missing | Local route to observed face approach pose, then closed-loop bearing/range alignment with timeout and fresh pose requirement | Unknown space remains unverified; routing and manipulation require hardware acceptance |
 | Pickup/carry/place | pickup, putDown, gathering behaviors | Missing | Lift feedback, bounded odometric movement, observed cube movement/placement | Reliable carrying evidence and tolerances unverified |
 | Roll | rollBlockOnSide | Missing | Alignment, lift sequence and rotation/motion evidence | Cube-motion fallback is weaker than full pose confirmation |
 | Stack | stackBlocks | Missing | Two-cube pickup/approach/place with height checks | Accuracy and occlusion handling unverified |
@@ -65,3 +65,9 @@ Implementation defaults for reconstructed timing/thresholds live in the source; 
 ## Expanded audio and facial requirements
 
 The active work list is `docs/RECREATION-TODO.md`. General audio correction and complete original audio/facial feature coverage are required, not optional polish. The current twenty-four synthesized voice intents, nineteen-control renderer and contextual effects do not establish complete original clip coverage. Catalog entries must be mapped to implemented, incomplete or missing feature families; no claim of full parity is made from the current implementations.
+
+## Charger homing audit — 2026-12-04
+
+Find home is **missing**, distinct from implemented charger departure. There is no charger observation, stored dock pose, home route or contact-confirmed return action. Anki's SDK `backup_onto_charger` assumes the charger is directly behind the robot and reverses at 30 mm/s until contact or timeout; it is not charger search. Source: https://github.com/anki/cozmo-python-sdk/blob/master/src/cozmo/robot.py#L2000-L2016
+
+A feasible implementation needs: record the dock pose during a confirmed charger session; preserve its relationship to the corrected local frame; navigate to a staging pose; reacquire charger alignment; reverse slowly with bounded distance/time and fresh hazard telemetry; stop on confirmed contacts; confirm charging separately. Cancel home localization after pickup, lost localization, reconnect or moved charger. Dead reckoning alone cannot support reliable homing after these events. A dedicated visual charger marker/detector would enable reacquisition. Charger-ramp cliff handling and final docking must be established on actual hardware before enabling automatic return. No working homing capability is claimed.

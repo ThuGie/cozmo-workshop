@@ -1,0 +1,26 @@
+# Feature audit — 2026-12-04
+
+This is source review, not physical acceptance. Full original-app parity is not complete.
+
+| Area | Source integration | Remaining gap |
+|---|---|---|
+| Autonomous operation | Session/service owns Freeplay, wake/departure, scored activities, needs and interruption handling | Latest sustained movement and 30-minute unlocked/locked sessions unverified |
+| Exploration | Odometry, cube memory, local routes, temporal visual obstacles and progress watchdogs | Calibration, drift and obstacle reliability unverified; no global room map |
+| Cube play | Association, approach, pickup, carry, place, roll, stack, knock and scene-driven trick selection | Learned templates instead of built-in original marker dictionary; physical success rates unknown |
+| Interaction | Hand tracking, face/name recognition, pet reactions, sensed cube invitations | Phone detector performance and physical responses unverified |
+| Games/care/progression | Original game round logic, Feed, Tune Up, rewards and needs persist | Complete stock timing/reward/reachability equivalence not established |
+| Audio/face | 24 contextual voice intents, 39 song scores, 19 procedural eye controls and contextual overlays | Full original event/clip coverage absent; actual latest speaker quality/synchronization unverified |
+| Find home | Not implemented | Charger localization, approach/alignment, contact-confirmed docking and hardware acceptance required |
+| Local LLM | Session-owned imported LiteRT-LM model powers chat plus spontaneous observation/activity commentary through offline TTS | No model bundled; supported device/model speed, speech quality and semantic reliability require phone verification |
+
+## LLM corrections made during review
+
+The previous 2.8-second generation limit silently caused scripted fallback. Generation now has a 30-second budget and explicit generated/failed/empty/timed-out status. Two recent exchanges are retained in memory, cleared when replacing or closing the model. Reopening the Companion screen recognizes an already loaded engine. Unaged scene labels are excluded from the model context. Prompts constrain output to speech and distinguish past dialogue from current observations; generated text never enters motor control.
+
+Leaving Companion now returns to prior Freeplay only when its activity lease still belongs to that screen. Stop, hazards or a later takeover invalidate the lease and prevent this return. The runtime is now session-owned, so Activity destruction does not remove its personality. A persistent Spontaneous personality switch controls asynchronous comments during Freeplay (enabled by default when an imported model is available). Comments use the current behavior, invitation, held cube, fresh faces/cubes, and high-confidence object labels present in two consecutive label results. Stale labels expire after 2.5 seconds. The speaker rechecks the context and control lease after generation and synthesis; changed scenes, Stop, takeover or hazards discard output. Requests are at least 25 seconds apart and identical contexts have a three-minute cooldown. Speech has low audio priority and never controls motors. No imported model means no LLM comments; physical autonomy continues.
+
+The prompt supplies a consistent curious, mischievous identity and asks for short spontaneous exclamations or intentions grounded in chosen activities. Vision labels are estimates: football-specific remarks cannot be guaranteed from generic ball labels. Text grounding is prompt-based and must still be reviewed on the phone; no claim of perfect semantic accuracy or tested inference performance is made.
+
+## Delivery boundary
+
+Previous successful APK/CI compilation does not verify physical behavior. This audit adds no tests or simulations. Find home should not be advertised as available until the missing localization/docking implementation and real docking sessions exist. Full sound and facial coverage remains an explicit work item in RECREATION-TODO.md.

@@ -56,6 +56,19 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     var movement by mutableStateOf(false); private set
     var activity by mutableStateOf("Paused"); private set
     val emotions = EmotionModel(app)
+    val companion = LocalCompanion(app)
+    private val personalitySpeech by lazy { OfflineSpeech(app) }
+    private var commentaryJob: Job? = null
+    private var lastCommentaryAttempt=0L
+    private val commentedScenes=linkedMapOf<String,Long>()
+    var personalityLine by mutableStateOf(""); private set
+    var personalityStatus by mutableStateOf("Import a local model for spontaneous comments"); private set
+    var personalityEnabled by mutableStateOf(prefs.getBoolean("llm-personality",true)); private set
+    fun enablePersonality(enabled: Boolean) {
+        personalityEnabled=enabled
+        prefs.edit().putBoolean("llm-personality",enabled).apply()
+        if(!enabled) { commentaryJob?.cancel(); personalityStatus="Spontaneous comments off" }
+    }
     private val speech by lazy { OfflineSpeech(app) }
     internal val songScores by lazy { SongScores(app) }
     val care = CareProgress(app)
@@ -235,9 +248,64 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     }
                     lastEye = now
                 }
+                tickPersonality(now)
                 if (now - lastSave > 15_000) { save(); lastSave = now }
                 delay(33)
             }
+        }
+    }
+    private fun personalityFacts(): String? {
+        if(!active || !autonomous || wakingUp || !robot.telemetryFresh || robot.telemetry?.blocked!=false) return null
+        val seen=robot.detection.takeIf { it.fresh }
+        val labels=if(seen!=null) robot.groundedSceneLabels.sorted() else emptyList()
+        val cubes=robot.cubeVision?.poses.orEmpty().count { SystemClock.elapsedRealtime()-it.at in 0..499 }
+        return "Activity chosen by behavior engine: $activity. " +
+            "Current invitation: ${invitation ?: "none"}. " +
+            "Visible object labels (classifier estimates, not certainty): $labels. " +
+            "Visible faces: ${seen?.faces?.toString() ?: "unknown (no fresh camera)"}; familiar names: ${seen?.familiar.orEmpty().sorted()}. " +
+            "Visible identified cubes: $cubes. Held cube: ${heldCubeId!=null}."
+    }
+    private fun tickPersonality(now: Long) {
+        if(!personalityEnabled || prefs.getBoolean("muted",false) || commentaryJob?.isActive==true ||
+            now-lastCommentaryAttempt<25000 || robot.speaking) return
+        val facts=personalityFacts() ?: return
+        if(now-(commentedScenes[facts] ?: -180000L)<180000) return
+        lastCommentaryAttempt=now
+        val token=lease.epoch
+        val owner=lease.owner
+        val mood=expression
+        commentaryJob=scope.launch {
+            try {
+                if(!companion.installed) { personalityStatus="Import a local model for spontaneous comments"; return@launch }
+                personalityStatus="Thinking on device…"
+                companion.prepare()
+                val line=companion.reply(
+                    "Spontaneously react as yourself to ONE current observation or your chosen activity. " +
+                    "You are curious, mischievous, fond of cubes and humans, and proudly tiny. " +
+                    "Use a fun exclamation or playful thought, at most 12 words. " +
+                    "No assistant language, stage directions or invented details. " +
+                    "Only call a ball a football if the supplied label actually says football. " +
+                    "Say SKIP if nothing merits a comment.",mood,facts)
+                // A slow model must never narrate an old scene or speak after Stop/takeover.
+                if(!personalityEnabled || !lease.valid(token,owner) || personalityFacts()!=facts || robot.speaking) {
+                    personalityStatus="Discarded comment: context changed"; return@launch
+                }
+                if(line==null) { personalityStatus=companion.replyStatus; return@launch }
+                val words=line.trim().trim('"').take(120)
+                if(words.isBlank() || words.equals("SKIP",true)) { personalityStatus="Listening and looking"; return@launch }
+                val frames=personalitySpeech.synthesize(words,mood)
+                if(!personalityEnabled || !lease.valid(token,owner) || personalityFacts()!=facts || robot.speaking) return@launch
+                if(frames.isEmpty()) { personalityStatus="Offline speech voice unavailable"; return@launch }
+                if(robot.speakSamples(frames,interrupt=false,priority=1)) {
+                    personalityLine=words
+                    personalityStatus="Spontaneous on-device comment"
+                    commentedScenes[facts]=SystemClock.elapsedRealtime()
+                    while(commentedScenes.size>32) commentedScenes.remove(commentedScenes.keys.first())
+                    trace("Personality: $words")
+                }
+            } catch(cancelled: CancellationException) { throw cancelled }
+            catch(_: Exception) { personalityStatus="Local personality model unavailable" }
+            catch(_: LinkageError) { personalityStatus="Local AI runtime unavailable" }
         }
     }
     fun resume(allowMovement: Boolean = movement) {
@@ -273,6 +341,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     }
     private fun cancelActions(owner: ControlOwner) {
         returnFromActivity=false
+        commentaryJob?.cancel(); commentaryJob=null
         lease.take(owner)
         wakingUp = false
         reaction?.cancel(); reaction = null
@@ -757,5 +826,6 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         loop?.cancel(); loop = null; active = false; lastTick = 0
         heldCubeId=null
         robot.disconnect()
+        scope.launch { companion.close() }
     }
 }

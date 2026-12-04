@@ -10,8 +10,9 @@ All original evidence below is **configuration-derived** unless explicitly marke
 | Locked-screen operation | Original companion architecture inferred | Missing | Foreground service, CPU/Wi-Fi locks, notification controls | Phone/OEM endurance unverified |
 | Disconnect/process death | Runtime semantics inferred | Incomplete | Non-sticky service, cancellation, no automatic motor restart | Reconnection remains explicit |
 | Freeplay activity selection | activities/freeplay; behavior_system_config | Incompatible screen-bound reactions | Persistent scored selection, cooldowns, repetition history, interruptible activities | Entire original hierarchy not ported |
-| Looking, blinking, attention | NothingToDo, acknowledgeFace, interactWithFaces | Static moods with periodic blink | Animated gaze, openness, blinking, head motion, attention cues | Original procedural-eye parameters not reproduced |
+| Looking, blinking, attention | NothingToDo, acknowledgeFace, interactWithFaces | Static moods with periodic blink | Animated gaze, openness, blinking, head motion, attention cues | Nineteen controls supported with newly authored shapes; original clips are not reproduced |
 | Exploration | activities/freeplay/hiking | Missing | Short bounded steps/turns; camera and odometry interruption | Full map, obstacle reconstruction and route planning absent |
+| Pet reactions | reactionTrigger_behavior_map PetInitialDetection; ReactToPet; petdetection animation groups | Missing | Two fresh high-confidence offline cat/dog classifications trigger authored voice, eyes and lift response; no inferred pet position | Classifier and physical response unverified; original detection/choreography differs |
 | Familiar greetings | interactWithFaces, face_events | Incomplete | Position-aware gaze, local identities, spoken familiar names | Recognition and name intelligibility unverified |
 | Face enrollment/deletion | meetCozmo/enrollFace, respondToRenameFace | Reusable | Preserved in Meet Cozmo; profiles unchanged | Original face-album transfer not supported |
 | Mood | mood_config and emotionevents | Missing | Event impulses, interpolation of stock decay curves, repetition penalty; social/excitement affect scores | Full stock event mapping not wired |
@@ -19,7 +20,7 @@ All original evidence below is **configuration-derived** unless explicitly marke
 | Boredom, fatigue and sleep | needs behaviors, NothingToDo | Incomplete | Rest selection, yawn/sleep voices, user sleep and explicit wake | Original sleep repertoire not complete |
 | Cube discovery/identity | Existing transport; cube configs | Reusable | Discovery, persistent cube type, movement/stop/tap events | Cube radio/battery variation unverified |
 | Camera calibration | Read-only factory NV CameraCalib; PyCozmo protocol | Missing | Reads factory focal lengths and optical center | Distortion/extrinsics absent |
-| Cube marker detection | Stock native vision; implementation details unknown | Missing | Learned printed-face templates, quadrilateral matching, four rotations, ambiguity rejection | Manual enrollment replaces built-in dictionary |
+| Cube marker detection | Stock native vision; implementation details unknown | Missing | Learned printed-face templates, quadrilateral matching, four rotations, ambiguity rejection | Automatic two-pulse LED association learns printed faces; built-in dictionary remains absent |
 | Cube poses | Native vision inferred | Missing | Planar PnP, reprojection rejection, confidence and freshness | Geometric calibration unverified |
 | Approach/alignment | Drive-to-object behaviors | Missing | Closed-loop bearing/range alignment with bounded timeout and fresh pose requirement | No path planner; clear approach required |
 | Pickup/carry/place | pickup, putDown, gathering behaviors | Missing | Lift feedback, bounded odometric movement, observed cube movement/placement | Reliable carrying evidence and tolerances unverified |
@@ -38,13 +39,13 @@ All original evidence below is **configuration-derived** unless explicitly marke
 | Quick Tap | RequestSpeedTap and SpeedTap animation groups | Incompatible custom games | Physical matching/decoy rounds; robot lift turn; event-confirmed scores; adaptive latency; friend option | Exact original round rules and tuning unverified |
 | Keepaway | requestKeepAway and Keepaway groups | Missing | Cube-movement arming, lift pounce, confirmed hit/withdrawal | Adaptive delay added; original distance-based baiting incomplete |
 | Memory Match | requestMemoryMatch and MemoryMatch groups | Incomplete custom sequence game | Growing physical-cube pattern, input timeout, Cozmo replay/gaze, alternating friend turns, best score | Competitive fallible opponent and learned difficulty added; original model differs |
-| Feed | needs_action Feed; needs UI assets | Incompatible tap-only treat | Shake-to-charge followed by sensed cube offer, eating animation, stock numeric delta | Tap offer replaces original approach/eating sequence |
+| Feed | needs_action Feed; needs UI assets | Incompatible tap-only treat | Shake-to-charge followed by sensed cube offer, eating animation, stock numeric delta | Tap acceptance additionally requires a close identified cube; original approach/eating choreography differs |
 | Tune Up | RepairHead/Lift/Treads actions | Missing | Sensed head/lift positions and tread movement; repair increments | Original phone interaction and calibration flow differ |
 | Needs persistence | needs_config, decay/action configs | Missing | Connected/offline decay, action deltas, fullness cooldowns, versioned storage | Some decay modifiers/ranges not ported |
 | Sparks/rewards/unlocks | inventory and unlock configs | Missing | Capped inventory, free invitations, manual spending, care tokens, boxes and song unlocks | Reward distribution/costs are reconstruction defaults |
-| Vocal language | Original audio catalog and prior audio analysis | Incompatible electronic chirps | Sixteen new voiced/formant families with duration/pitch/noise variation; legacy cue routes upgraded | Listening quality and original family timing parity unverified |
+| Vocal language | Original audio catalog and prior audio analysis | Incompatible electronic chirps | Twenty-four newly authored voiced families with contextual articulation, cadence and variation | Listening quality and original family timing parity unverified |
 | Synchronized expression | Original animation keyframe metadata | Incomplete | Monotonic action timelines, faces/head/lift/voice/lights, epoch cancellation | No complete recreation of 1,035 original clips |
-| Songs | singing configs and timeline catalog | Missing | Eight newly synthesized traditional arrangements, six initially unlocked | Remaining original song catalog absent |
+| Songs | singing configs and timeline catalog | Missing | 39 singing entries; ten preserved arrangements and 29 synthesized from reference MIDI note/timing data; no stock recordings | Exact stock arrangements, durations and physical playback remain unverified |
 | Explorer | DroneMode references and previous transport | Reusable | Explicit manual takeover, hold-to-drive, head/lift and camera; Home returns to Freeplay | Automatic docking absent |
 | Speech/AI chat | Original CozmoSays; Workshop local model | Reusable | Offline speech and optional local chat retained under Extras; AI never commands motors | Original speech engine replaced by installed Android voice |
 | Extra Workshop games | Workshop source | Reusable | Retained; routine-building game hidden | Independent games, not stock parity |
@@ -55,8 +56,12 @@ All original evidence below is **configuration-derived** unless explicitly marke
 
 Each runtime action requires a connected session and fresh safe robot state. Priority is safety/Stop, explicit manual control, active game/care, then Freeplay. An ownership epoch invalidates pending work on takeover or interruption. Motion watchdogs remain below 300 ms of stale telemetry. Cube-directed motion additionally requires a recent identified pose; feedback waits and odometry have deadlines. Failure ends the activity with feedback instead of reporting success from elapsed time.
 
-Faces use seven base expressions with gaze, openness and blinking variations. Sixteen original synthesized voice intents cover greeting, curiosity, anticipation, effort, surprise, delight, frustration, disappointment, laugh, giggle, sigh, yawn, snore, sleep, snack and checkup. Legacy expression/game/soundboard cues now route to these voices. Mute and hardware volume remain global.
+Faces use nineteen procedural controls, seven base expressions, contextual animated shapes, transitions, gaze, blinking and authored care/reward/sleep effects. Twenty-four synthesized voice intents cover the listed expressive families plus request, refusal, boredom, confusion, reward, alarm, cat and dog reactions. Legacy expression/game/soundboard cues now route to these voices. Mute and hardware volume remain global.
 
 Persistent state comprises existing scores/settings/profiles plus versioned needs, fullness timers, Sparks, tokens, boxes, unlocks, game skill/bests and learned cube templates. Stop/ownership state is never persisted as permission to restart motion. No old profile, score or model store is cleared.
 
 Implementation defaults for reconstructed timing/thresholds live in the source; original configuration timings remain separately cataloged. Source similarity, successful compilation, and transport counters do not establish original-app behavior or physical acceptance.
+
+## Expanded audio and facial requirements
+
+The active work list is `docs/RECREATION-TODO.md`. General audio correction and complete original audio/facial feature coverage are required, not optional polish. The current twenty-four synthesized voice intents, nineteen-control renderer and contextual effects do not establish complete original clip coverage. Catalog entries must be mapped to implemented, incomplete or missing feature families; no claim of full parity is made from the current implementations.

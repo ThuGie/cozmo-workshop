@@ -16,35 +16,57 @@ import com.google.zxing.common.HybridBinarizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
-internal data class Detection(val faces: Int = 0, val markers: Set<Int> = emptySet(), val tower: List<Int> = emptyList(), val familiar: List<String> = emptyList(), val measuredAt: Long = 0L, val tracks: List<FaceTrack> = emptyList(), val abruptChange: Boolean = false) {
+internal enum class PetKind { CAT,DOG }
+internal data class PetObservation(val kind: PetKind,val confidence: Float,val at: Long)
+internal data class Detection(val faces: Int = 0, val markers: Set<Int> = emptySet(), val tower: List<Int> = emptyList(), val familiar: List<String> = emptyList(), val measuredAt: Long = 0L, val tracks: List<FaceTrack> = emptyList(), val abruptChange: Boolean = false, val hands: List<HandObservation> = emptyList(), val nearbyMotion: MotionObservation? = null, val obstacles: List<VisualObstacle> = emptyList()) {
     val fresh get() = SystemClock.elapsedRealtime() - measuredAt <= 650
 }
 
 internal class FastVision(private val scope: CoroutineScope, context: Context?) {
+    private val hands = context?.let(::HandVision)
+    val handStatus get() = hands?.status ?: "No hand detector"
     val cubes = context?.let(::CubeVision)
+    @Volatile var cameraMoving = false
+    @Volatile var headAngle = 0f
+    private var lastHeadAngle = 0f
     @Volatile var calibration: CameraCalibration? = null
     @Volatile var idsByType: Map<Int, Int> = emptyMap()
     val people = context?.let(::FamiliarFaces)
     private val labeler = context?.let { lazy { ImageLabeling.getClient(
         ImageLabelerOptions.Builder().setConfidenceThreshold(0.65f).build()) } }
     private var labelTime = 0L
+    private var petCandidate: PetObservation?=null
+    private var confirmedPet by mutableStateOf<PetObservation?>(null)
+    val pet get()=confirmedPet?.takeIf { SystemClock.elapsedRealtime()-it.at in 0..2500 }
     @Volatile private var labelling = false
     var labels by mutableStateOf<List<String>>(emptyList())
         private set
     private var worker: Job? = null
     private var last = 0L
+    var status by mutableStateOf("Waiting for camera"); private set
+    @Volatile private var generation=0L
+    @Volatile private var closed=false
     private val motion = MotionMonitor()
+    private val obstacles=ObstacleVision()
     var result by mutableStateOf(Detection())
         private set
 
-    fun offer(bitmap: Bitmap) {
+    fun offer(bitmap: Bitmap, observer: CameraRobotPose? = null) {
         val time = SystemClock.elapsedRealtime()
-        if (worker?.isCompleted == false || time - last < 180) return
+        if (closed || worker?.isCompleted == false || time - last < 180) return
         last = time
+        val token=generation
         worker = scope.launch {
-            motion.offer(bitmap)
-            cubes?.scan(bitmap, calibration, idsByType)
+            try {
+            val stationary = !cameraMoving && kotlin.math.abs(headAngle-lastHeadAngle)<0.025f
+            lastHeadAngle = headAngle
+            motion.offer(bitmap,stationary,time)
+            val handObservations = hands?.scan(bitmap,time).orEmpty()
+            if(token!=generation || closed) return@launch
+            cubes?.scan(bitmap, calibration, idsByType,time,observer)
+            val observedObstacles=obstacles.scan(bitmap,calibration,observer,time)
             val width = bitmap.width
             val height = bitmap.height
             val pixels = IntArray(width * height)
@@ -76,29 +98,62 @@ internal class FastVision(private val scope: CoroutineScope, context: Context?) 
                 if (scaled !== bitmap) scaled.recycle()
                 count
             }.getOrDefault(0)
-            result = Detection(faces, markers, tower, recognized?.names.orEmpty(), time, tracks, motion.abruptChange)
+            if(token!=generation || closed) return@launch
+            status="Vision ready"
+            result = Detection(faces, markers, tower, recognized?.names.orEmpty(), time, tracks, motion.abruptChange, handObservations, motion.nearby,observedObstacles)
             if (labeler != null && !labelling && time - labelTime >= 1300) {
                 labelTime = time
                 labelling = true
                 runCatching {
                     labeler.value.process(InputImage.fromBitmap(bitmap, 0))
                         .addOnSuccessListener { predictions ->
-                            if (time == labelTime) labels = predictions.take(3).map { it.text }
+                            if(!closed && token==generation && time==labelTime) {
+                                labels=predictions.take(3).map { it.text }
+                                val label=predictions.firstOrNull { it.confidence>=.8f && it.text.lowercase() in setOf("cat","dog") }
+                                val current=label?.let { PetObservation(if(it.text.equals("cat",true)) PetKind.CAT else PetKind.DOG,it.confidence,time) }
+                                val before=petCandidate
+                                if(current!=null && before!=null && before.kind==current.kind && current.at-before.at in 500..3500)
+                                    confirmedPet=current.copy(confidence=minOf(current.confidence,before.confidence))
+                                petCandidate=current
+                            }
                         }
                         .addOnCompleteListener { labelling = false }
                 }.onFailure { labelling = false }
             }
+            } catch(cancelled: CancellationException) {
+                throw cancelled
+            } catch(failure: Exception) {
+                if(token==generation && !closed) {
+                    result=Detection();cubes?.invalidate();obstacles.invalidate()
+                    status="Vision frame failed: ${failure.javaClass.simpleName}"
+                }
+            } catch(failure: LinkageError) {
+                if(token==generation && !closed) {
+                    result=Detection();cubes?.invalidate();obstacles.invalidate()
+                    status="Vision library unavailable: ${failure.javaClass.simpleName}"
+                }
+            }
         }
     }
 
-    fun close() { if (labeler?.isInitialized() == true) labeler.value.close() }
+    fun close() {
+        closed=true;generation++
+        val pending=worker
+        pending?.cancel()
+        fun release() { obstacles.close();hands?.close();if(labeler?.isInitialized()==true) labeler.value.close() }
+        if(pending?.isCompleted==false) pending.invokeOnCompletion { release() } else release()
+    }
 
     fun clear() {
+        motion.invalidate()
+        obstacles.invalidate()
+        generation++
         worker?.cancel()
         labelTime = 0L
-        labels = emptyList()
+        labels = emptyList();petCandidate=null;confirmedPet=null
         people?.clearFrame()
         cubes?.invalidate()
         result = Detection()
+        status="Waiting for camera"
     }
 }

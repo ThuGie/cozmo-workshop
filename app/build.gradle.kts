@@ -11,8 +11,16 @@ android {
         minSdk = 29
         targetSdk = 35
         testInstrumentationRunner = "workshop.cozmo.arcade.TransportInstrumentation"
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.3.1"
+    }
+    signingConfigs.getByName("debug") {
+        providers.environmentVariable("WORKSHOP_DEBUG_KEYSTORE").orNull?.let { path ->
+            storeFile=file(path)
+            storePassword="android"
+            keyAlias="androiddebugkey"
+            keyPassword="android"
+        }
     }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
@@ -20,6 +28,7 @@ android {
 }
 dependencies {
     implementation("com.google.zxing:core:3.4.1")
+    implementation("com.google.mediapipe:tasks-vision:1.2.3")
     implementation("org.opencv:opencv:4.10.0")
     implementation("com.google.mlkit:image-labeling:17.0.9")
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.8.0")

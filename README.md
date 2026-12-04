@@ -10,28 +10,30 @@ An independent Android app that connects directly to Anki Cozmo over his local W
 2. Power on Cozmo and close the stock app. Open **Wi-Fi settings** from Cozmo Workshop and join the network shown on Cozmo’s display. Keep the connection if Android says the network has no internet.
 3. Return to Workshop and tap **Connect**. The pairing screen shows firmware and cube status. **Find cubes** retries discovery and reconnects remembered cubes. On a clear, level floor, open **Explorer** and start with short steering inputs.
 
-Every successful build on main posts a new APK under [GitHub Releases](https://github.com/ThuGie/cozmo-workshop/releases). The [Actions workflow](https://github.com/ThuGie/cozmo-workshop/actions/workflows/android.yml) also retains its test and build details.
+Every successful build on main posts a new APK under [GitHub Releases](https://github.com/ThuGie/cozmo-workshop/releases). The [Actions workflow](https://github.com/ThuGie/cozmo-workshop/actions/workflows/android.yml) also retains its build details.
 
-The APK uses a debug signing key. APKs from different build machines or CI runs may use different keys. Uninstalling to switch keys also clears saved scores, profiles, models, and routines.
+Published builds now use a persistent Workshop development signing key. CI restores it from the repository secret `ANDROID_DEBUG_KEYSTORE`; local packaging uses `WORKSHOP_DEBUG_KEYSTORE`. Older releases used disposable CI keys, so an existing installation signed with one of those cannot be updated in place. Uninstalling clears saved app data; the old release signing keys are unavailable.
 
 ## What you can do
 
-Version 0.3 moves the robot session into a user-started foreground service. Connecting wakes Freeplay after safe telemetry arrives. It continues across screens and with the phone locked; Stop pauses actions and Disconnect ends the session. A killed process or reboot never restarts robot movement.
+Version 0.3.1 fixes connection-time wake-up, automatic charger departure, lift feedback and background-session shutdown. Connecting starts Freeplay; the header has a visible **Disconnect** control, and **Disconnect and close app** ends the foreground service. Swiping the app away stops the service; locking the screen keeps it running.
+
+Freeplay now uses longer movements at up to 100 mm/s, quieter idle behavior, a bundled offline hand detector, a grayscale nearby-motion fallback, automatic cube identification through paired LED pulses, remembered cube locations and recovery when tracking is lost. Cube approaches use reduced speed. These latest interaction changes have not yet been verified on the physical robot after the user disconnected Wi-Fi; compilation is not treated as physical acceptance.
 
 | Area | Features |
 | --- | --- |
-| Home | Current activity, needs, Sparks, care tokens, bonus boxes, invitations and activity log. Freeplay chooses greetings, cube reactions, rest, songs, attention requests and exploration. Enable **Allow Freeplay movement** only on a clear, level floor. |
+| Home | Current activity, needs, Sparks, care tokens, bonus boxes, invitations and activity log. Freeplay chooses greetings, cube reactions, rest, songs, attention requests and exploration. Freeplay movement starts automatically; use a clear, level floor and the persistent Stop control. |
 | Play | Reconstructed Quick Tap, Keepaway and Memory Match using physical cube events. Quick Tap and Memory Match support a friend. Quick Tap identifies the robot/player cubes with lights and waits for a ready tap. These are new implementations; exact original-game parity remains unverified. |
-| Care | Shake a cube to charge a snack, offer it with a tap, and restore simulated Energy. Tune Up uses reported head/lift positions and tread movement. Simulated needs are separate from physical battery and hardware condition. |
-| Cube setup | Read factory camera intrinsics and learn the printed faces of your real cubes locally. Enter the measured marker-square width. Turn each face toward the camera and save it for the matching cube type. Clear learned templates at any time. No course QR markers are used as original cube poses. |
+| Care | Shake a cube to charge a snack, offer it with a tap and a nearby identified cube, and restore simulated Energy. Tune Up uses reported head/lift positions and tread movement. Simulated needs are separate from physical battery and hardware condition. |
+| Cube setup | Read factory camera intrinsics and learn the printed faces of your real cubes locally. Enter the measured marker-square width. Cozmo first attempts to identify visible cubes himself using LED pulses. Manual face capture remains an optional fallback. Clear learned templates at any time. No course QR markers are used as original cube poses. |
 | Tricks | Fist bump, peekaboo, Guard dog, Bouncer, cube pickup/carry/place/roll/stack, pyramid placement, workout and wheelie. Cube-directed actions need fresh learned-marker poses; failures end with feedback. Pyramid placement currently needs a prearranged pair of base cubes. |
-| Songs and expression | Eight newly synthesized traditional arrangements, with six initially available and two bonus-box unlocks. Sixteen original vocal families replace the electronic cues. Robot eyes gain gaze, openness and blinking. Familiar-face greetings can say a saved name using an installed offline Android voice. |
+| Songs and expression | All 39 referenced singing entries, with the ten existing arrangements preserved and 29 rendered from reference MIDI note/timing metadata through a newly synthesized instrument. No original recordings are bundled. Twenty-four authored vocal families, nineteen eye controls, gaze, transitions, care/reward effects and synchronized playback. Familiar-face greetings can say a saved name using an installed offline Android voice. |
 | Explorer | Live camera, telemetry, hold-to-drive, head/lift controls and explicit manual takeover. Returning Home resumes Freeplay. |
 | Extras | Eleven custom Workshop games, optional local AI chat, speech and soundboard. Code Lab, Robot Lab and routine-building entry points are removed. |
 
 Manually requested games, tricks and songs cost one Spark. Accepting a Freeplay game invitation is free even with no Sparks. Costs, reward distribution and some behavior timings are reconstruction defaults, not verified stock-app values. Existing profiles, settings, scores and imported models are preserved.
 
-See the [reference audit](docs/reference/README.md) and [feature matrix](docs/reference/feature-matrix.md) for what was extracted from the supplied 3.6.6 package, what changed, and what remains incomplete. **This release does not establish full original-app parity.** Physical testing of this implementation is deferred. Full mapping, automatic marker recognition without enrollment, remaining stock songs/specialized activities, and exact original choreography remain open.
+See the [reference audit](docs/reference/README.md) and [feature matrix](docs/reference/feature-matrix.md) for what was extracted from the supplied 3.6.6 package, what changed, and what remains incomplete. **This release does not establish full original-app parity.** Physical testing of this implementation is deferred. Physical calibration of camera-derived obstacle observations, visual localization corrections and routed cube approach remains open, alongside stock-app reachability of specialized activities and exact original choreography.
 
 ## Local AI
 

@@ -1,0 +1,25 @@
+{
+  "evidence": "configuration-derived from supplied native enum name table",
+  "parameters": [
+    "EyeCenterX",
+    "EyeCenterY",
+    "EyeScaleX",
+    "EyeScaleY",
+    "EyeAngle",
+    "LowerInnerRadiusX",
+    "LowerInnerRadiusY",
+    "UpperInnerRadiusX",
+    "UpperInnerRadiusY",
+    "UpperOuterRadiusX",
+    "UpperOuterRadiusY",
+    "LowerOuterRadiusX",
+    "LowerOuterRadiusY",
+    "UpperLidY",
+    "UpperLidAngle",
+    "UpperLidBend",
+    "LowerLidY",
+    "LowerLidAngle",
+    "LowerLidBend",
+    "NumParameters"
+  ]
+}

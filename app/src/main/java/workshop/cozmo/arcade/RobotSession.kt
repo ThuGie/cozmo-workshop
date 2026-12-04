@@ -9,22 +9,42 @@ import kotlinx.coroutines.*
 class WorkshopApplication : Application() {
     internal val session by lazy { RobotSession(this) }
 }
-internal class RobotSession(private val app: Application) {
-    val robot = LiveRobot(app, app.getSystemService(ConnectivityManager::class.java))
+internal class RobotSession(private val app: android.content.Context, val robot: LiveRobot = LiveRobot(app, app.getSystemService(ConnectivityManager::class.java))) {
     private val prefs = app.getSharedPreferences("workshop", 0)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val policy = BehaviorPolicy()
+    private val cubePlay=CubePlayMemory()
     private val lease = ActionLease()
     private var loop: Job? = null
     private var reaction: Job? = null
+    private var returnFromActivity=false
+    val autonomouslyEngaged get()=autonomous || returnFromActivity
     private var lastTick = 0L
+    private var lastEmotionTick = 0L
     private var wakePending = false
     private var lastSave = 0L
     private var previousState: Telemetry? = null
+    private var previouslyConnected=false
     private var lastPoke = 0L
+    private var lastPokeReaction = 0L
+    private var lastSocialAt = 0L
+    private var lastPetSeen = 0L
+    private var lastPetReacted: PetKind?=null
     private var lastDelocalized = 0L
-    private var lastCubeMotion = 0L
+    private val lastCubeMotion = mutableMapOf<Int,Long>()
+    private var lastCubeReaction = 0L
+    private var lastHandReaction = 0L
+    private var lastSeenHand: HandObservation? = null
     private var expression = Mood.CURIOUS
+    private var vocalExpression: VoiceIntent? = null
+    private var vocalStarted = 0L
+    private var vocalDuration = 0L
+    private var voiceJob: Job? = null
+    private var sleepJob: Job? = null
+    private var voiceRequest = 0L
+    private var directedGaze: Float?=null
+    private var directedOpenness=1f
+    private var directedUntil=0L
     private var lastEye = 0L
     private var lastOrientation = "upright"
     private var lastShake = 0L
@@ -32,26 +52,41 @@ internal class RobotSession(private val app: Application) {
     private val worldModel = LocalWorld()
     var active by mutableStateOf(false); private set
     var autonomous by mutableStateOf(false); private set
+    var wakingUp by mutableStateOf(false); private set
     var movement by mutableStateOf(false); private set
     var activity by mutableStateOf("Paused"); private set
     val emotions = EmotionModel(app)
     private val speech by lazy { OfflineSpeech(app) }
+    internal val songScores by lazy { SongScores(app) }
     val care = CareProgress(app)
     val needs get() = care.needs
     var detail by mutableStateOf(""); private set
     var invitation by mutableStateOf<String?>(null); private set
+    private var invitedAt = 0L
+    private var invitationTap = 0L
     val busy get() = reaction?.isActive == true && lease.owner == ControlOwner.ACTIVITY
     internal val settings get() = prefs
+    internal val actionEpoch get() = lease.epoch
+    internal val navigationWorld get()=worldModel
+    var heldCubeId by mutableStateOf<Int?>(null); private set
+    fun recordCubePlay(trick: CubeTrick,id: Int,success: Boolean) {
+        cubePlay.outcome(CubePlayChoice(trick,id),success,SystemClock.elapsedRealtime())
+    }
+    fun confirmGrasp(id: Int) { heldCubeId=id;worldModel.forget(id,SystemClock.elapsedRealtime());trace("Cube $id pickup observed") }
+    fun confirmRelease(id: Int) { if(heldCubeId==id) heldCubeId=null;trace("Cube $id placement observed") }
 
     var lastObservation by mutableStateOf<ObservationEvent?>(null); private set
     var lastAction by mutableStateOf<ActionOutcome?>(null); private set
     private fun record(event: ObservationEvent) {
         lastObservation = event
         when(event) {
-            is ObservationEvent.PickedUp, is ObservationEvent.PlacedDown, is ObservationEvent.LocalizationLost -> {
-                worldModel.invalidate(); robot.cubeVision?.invalidate()
+            is ObservationEvent.PickedUp,is ObservationEvent.PlacedDown -> {
+                worldModel.invalidate();robot.invalidateTracking();heldCubeId=null
             }
-            is ObservationEvent.CubeMoved -> Unit
+            is ObservationEvent.LocalizationLost -> {
+                worldModel.invalidate();robot.invalidateTracking()
+            }
+            is ObservationEvent.CubeMoved -> worldModel.forget(event.cube,event.at)
         }
         trace(event.toString())
     }
@@ -63,6 +98,7 @@ internal class RobotSession(private val app: Application) {
             return
         }
         active = true
+        lastSocialAt=SystemClock.elapsedRealtime()
         wakePending = true
         robot.enableControl(false)
         robot.connect()
@@ -71,9 +107,21 @@ internal class RobotSession(private val app: Application) {
         loop = scope.launch {
             while (isActive) {
                 val now = SystemClock.elapsedRealtime()
-                emotions.tick(now)
-                if (lastTick > 0 && robot.connected) care.elapsed(((now - lastTick) / 1000f).coerceAtMost(1f))
-                lastTick = now
+                if(now-lastEmotionTick>=250) { emotions.tick(now);lastEmotionTick=now }
+                if(lastTick==0L || !robot.connected) lastTick=now
+                else if(now-lastTick>=1000) {
+                    care.elapsed(((now-lastTick)/1000f).coerceAtMost(5f))
+                    lastTick=now
+                }
+                if(robot.connected!=previouslyConnected) {
+                    previouslyConnected=robot.connected
+                    heldCubeId=null
+                    record(ObservationEvent.LocalizationLost(now))
+                    lastSeenHand=null
+                    lastCubeMotion.clear()
+                    previousState=null
+                    trace(if(robot.connected) "New connection; rebuilding observations" else "Connection lost; observations invalidated")
+                }
                 val state = robot.telemetry
                 if (state?.pickedUp == true && previousState?.pickedUp != true) {
                     record(ObservationEvent.PickedUp(now))
@@ -81,14 +129,31 @@ internal class RobotSession(private val app: Application) {
                 } else if (state?.pickedUp == false && previousState?.pickedUp == true) {
                     record(ObservationEvent.PlacedDown(now)); cue(Mood.CURIOUS, Behavior.CUBE)
                 }
+                if(state?.cliff==true && previousState?.cliff!=true) emotions.event("CliffDetected")
                 if (state?.falling == true && previousState?.falling != true) care.apply("Fall")
                 if (robot.delocalizedAt > lastDelocalized) { lastDelocalized = robot.delocalizedAt; record(ObservationEvent.LocalizationLost(now)) }
-                if (autonomous && robot.pokedAt > lastPoke) { lastPoke = robot.pokedAt; cue(Mood.SURPRISED) }
-                if (autonomous && (robot.cubeMotion?.at ?: 0) > lastCubeMotion) {
-                    lastCubeMotion = robot.cubeMotion!!.at
-                    record(ObservationEvent.CubeMoved(robot.cubeMotion!!.objectId, now))
-                    reaction?.cancel(); reaction = null
-                    cue(Mood.CURIOUS, Behavior.CUBE)
+                if (robot.pokedAt > lastPoke) {
+                    lastPoke=robot.pokedAt
+                    if(autonomous && activity!=Behavior.HAND.title && now-lastPokeReaction>4000) {
+                        lastPokeReaction=now
+                        cue(Mood.SURPRISED)
+                    }
+                }
+                for(cubeMotion in robot.cubeMovements.values) {
+                    if(cubeMotion.at<=(lastCubeMotion[cubeMotion.objectId] ?: 0L)) continue
+                    lastCubeMotion[cubeMotion.objectId]=cubeMotion.at
+                    if(now-cubeMotion.at !in 0..500) continue
+                    // Movement invalidates memory even during an activity. Interest
+                    // changes do not interrupt motor control or generate radio chatter.
+                    worldModel.forget(cubeMotion.objectId,cubeMotion.at)
+                    if(!wakingUp && now-lastCubeReaction>2000) {
+                        lastCubeReaction=now
+                        record(ObservationEvent.CubeMoved(cubeMotion.objectId,cubeMotion.at))
+                        if(autonomous && freshCube(cubeMotion.objectId)!=null) {
+                            policy.reconsider(Behavior.CUBE)
+                            emotions.event("FoundObservedObject")
+                        }
+                    }
                 }
                 if (state != null && robot.connected) {
                     val magnitude = kotlin.math.sqrt(state.accelX*state.accelX + state.accelY*state.accelY + state.accelZ*state.accelZ)
@@ -110,35 +175,74 @@ internal class RobotSession(private val app: Application) {
                     }
                 }
                 previousState = state
-                if (wakePending && robot.connected && state?.unsafe == false && now - robot.telemetryAt in 0..299) {
+                if (wakePending && robot.connected && state?.unsafe == false && robot.telemetryFresh) {
                     wakePending = false
-                    resume(false)
+                    resume(true)
+                    if (state.onCharger) departCharger()
                     cue(Mood.HAPPY, Behavior.GREET)
                 }
                 val detection = robot.detection.takeIf { it.fresh }
-                val world = WorldSnapshot(now, robot.connected, robot.telemetryAt,
+                if(detection?.faces?.let { it>0 }==true || detection?.hands?.isNotEmpty()==true ||
+                    autonomous && now-(robot.tap?.second ?: 0L)/1_000_000 in 0..1000 || now-robot.pokedAt in 0..1000) lastSocialAt=now
+                val pet=robot.observedPet.takeIf { detection!=null }
+                if(pet!=null) lastPetSeen=now else if(now-lastPetSeen>10000) lastPetReacted=null
+                val observedAt = robot.telemetryAt
+                val world = WorldSnapshot(SystemClock.elapsedRealtime(), robot.connected, observedAt,
                     state?.pickedUp == true, state?.unsafe == true, state?.charging == true,
                     state?.onCharger == true, detection?.faces ?: 0, detection?.familiar?.firstOrNull(),
-                    robot.cubeIds.size, (robot.tap?.second ?: 0) / 1_000_000, robot.cubeVision?.poses?.any { now - it.at in 0..499 } == true, emotions.social, emotions.excitement)
-                if ((autonomous || busy) && !world.safe) pause(if (world.pickedUp) "Picked up · resume when placed down" else "Safety pause · check robot and resume")
-                if (world.safe) robot.cubeVision?.poses.orEmpty().forEach(worldModel::observe)
+                    robot.cubeIds.size, (robot.tap?.second ?: 0) / 1_000_000, robot.cubeVision?.poses?.any { now - it.at in 0..499 } == true, emotions.social, emotions.excitement, (detection?.hands?.isNotEmpty() == true || detection?.nearbyMotion != null) && now-lastHandReaction > 8000,
+                    robot.cubeVision?.visibleMarkers?.any { now-it.at<600 } == true && (robot.cubeVision?.unknownVisible ?: 0)>0 && robot.cubeIds.isNotEmpty(),
+                    state?.let { worldModel.nearest(it,now,robot.cubeIds)!=null } == true, heldCubeId!=null,now-lastSocialAt>60000,pet?.kind?.takeIf { it!=lastPetReacted })
+                val crossingRamp = wakingUp && robot.departureInProgress && robot.telemetryFresh &&
+                    state?.pickedUp == false && !state.falling
+                if ((autonomous || busy) && !world.safe && !crossingRamp) {
+                    pause("Movement paused: ${safetyReason()}")
+                    if(world.fresh) vocal(VoiceIntent.ALARM,Mood.SURPRISED)
+                }
+                val hand = visibleHand()
+                if (autonomous && heldCubeId==null && !wakingUp && hand != null && now-lastHandReaction > 8000) {
+                    lastHandReaction=now
+                    cancelActions(ControlOwner.AUTONOMY)
+                    play(Behavior.HAND)
+                }
+                if (world.safe && state!=null) {
+                    worldModel.observeFrame(robot.cubeVision?.poses.orEmpty(),now,heldCubeId)
+                    worldModel.observeObstacles(detection?.obstacles.orEmpty(),now)
+                    worldModel.visit(state)
+                }
+                if(invitation!=null && now-invitedAt>30000) invitation=null
+                if(autonomous && world.safe && invitation!=null && now-invitedAt>700 &&
+                    (robot.tap?.second ?: 0L)>invitationTap) {
+                    acceptInvitation()
+                }
                 if (autonomous && reaction?.isActive != true) {
                     policy.select(world, needs, movement)?.let { play(it) }
                 }
-                if (autonomous && now - lastEye > 120) {
-                    val gaze = detection?.tracks?.firstOrNull()?.let { (it.x - 0.5f) * 2 } ?: kotlin.math.sin(now / 1700.0).toFloat() * 0.25f
-                    val blink = if (now % 4300 < 170) 0.12f else 1f + 0.05f * kotlin.math.sin(now / 700.0).toFloat()
-                    robot.faceFrame(expression, gaze, blink)
+                if ((autonomous || busy || vocalExpression != null) && now - lastEye > 30) {
+                    if(now>=directedUntil) directedGaze=null
+                    val gaze = directedGaze ?: detection?.hands?.firstOrNull()?.let { (it.x - 0.5f) * 2 } ?: detection?.tracks?.firstOrNull()?.let { (it.x - 0.5f) * 2 } ?: robot.cubeVision?.poses?.filter { now-it.at in 0..499 }?.minByOrNull { it.forwardMm }?.let {
+                        (kotlin.math.atan2(it.rightMm,it.forwardMm)*2).toFloat().coerceIn(-1f,1f)
+                    } ?: kotlin.math.sin(now / 1700.0).toFloat() * 0.25f
+                    val blink = (if(now%4300<170) .12f else 1f+.05f*kotlin.math.sin(now/700.0).toFloat()) * if(directedGaze!=null) directedOpenness else 1f
+                    val voice=vocalExpression
+                    val elapsed=(now-vocalStarted)/1000f
+                    if(voice!=null && now-vocalStarted<vocalDuration) {
+                        val animationTime=elapsed*voice.duration.toFloat()/(vocalDuration/1000f).coerceAtLeast(.001f)
+                        robot.vocalFaceFrame(voice,animationTime,gaze,blink)
+                    } else {
+                        vocalExpression=null
+                        robot.faceFrame(expression, gaze, blink)
+                    }
                     lastEye = now
                 }
                 if (now - lastSave > 15_000) { save(); lastSave = now }
-                delay(100)
+                delay(33)
             }
         }
     }
     fun resume(allowMovement: Boolean = movement) {
         val state = robot.telemetry
-        if (!active || !robot.connected || SystemClock.elapsedRealtime() - robot.telemetryAt !in 0..299 || state?.unsafe != false) {
+        if (!active || !robot.connected || !robot.telemetryFresh || state?.unsafe != false) {
             trace("Resume rejected: fresh, safe telemetry required"); return
         }
         cancelActions(ControlOwner.AUTONOMY)
@@ -168,13 +272,36 @@ internal class RobotSession(private val app: Application) {
         return lease.epoch
     }
     private fun cancelActions(owner: ControlOwner) {
+        returnFromActivity=false
         lease.take(owner)
+        wakingUp = false
         reaction?.cancel(); reaction = null
+        sleepJob?.cancel();sleepJob=null
+        voiceRequest++;voiceJob?.cancel();voiceJob=null
+        vocalExpression=null;directedGaze=null;directedUntil=0L
         robot.quiesce()
         robot.cubeIds.indices.forEach { robot.lightCube(it, 0) }
     }
+    private fun restingExpression(): Mood = when {
+        needs.energy<25 -> Mood.SLEEPY
+        emotions.calm<-.45f && emotions.happiness<-.15f -> Mood.ANGRY
+        emotions.happiness<-.35f -> Mood.SAD
+        emotions.excitement>.5f -> Mood.EXCITED
+        emotions.happiness>.35f -> Mood.HAPPY
+        emotions.calm<-.45f -> Mood.SURPRISED
+        else -> Mood.CURIOUS
+    }
     private fun play(behavior: Behavior) {
-        if (behavior == Behavior.CUBE_PLAY) { cubeTrick(CubeTrick.PICKUP, false); return }
+        if (behavior == Behavior.PLACE_CUBE) { cubeTrick(CubeTrick.PLACE,false);return }
+        if (behavior == Behavior.IDENTIFY) { identifyCubes(); return }
+        if(behavior==Behavior.PET) { reactToPet();return }
+        if (behavior == Behavior.HAND) { reactToHand(); return }
+        if(behavior==Behavior.CUBE_PLAY) {
+            val choice=cubePlay.choose(robot.cubeVision?.poses.orEmpty(),SystemClock.elapsedRealtime(),emotions.confidence)
+            if(choice!=null) cubeTrick(choice.trick,false,choice.target)
+            else { policy.defer(Behavior.CUBE_PLAY,SystemClock.elapsedRealtime()+5000);trace("No eligible cube trick in the current scene") }
+            return
+        }
         if (behavior == Behavior.SONG) {
             val available = Song.entries.filter { it.unlockKey in care.unlocked }
             available.getOrNull((serial++ % available.size.coerceAtLeast(1)).coerceAtLeast(0))?.let { sing(it, false) }
@@ -182,7 +309,17 @@ internal class RobotSession(private val app: Application) {
         }
         val token = lease.epoch
         activity = behavior.title
-        if (behavior == Behavior.INVITE) invitation = listOf("Quick Tap", "Memory Match", "Keepaway")[(SystemClock.elapsedRealtime() / 1000 % 3).toInt()]
+        if (behavior == Behavior.INVITE) {
+            val games=OriginalGame.entries.filter { robot.cubeIds.size>=it.cubes }
+            invitation=when {
+                needs.tune<35 -> "Tune Up"
+                needs.energy<35 && robot.cubeIds.isNotEmpty() -> "Feeding"
+                else -> games.getOrNull(serial++ % games.size.coerceAtLeast(1))?.title
+            }
+            invitedAt=SystemClock.elapsedRealtime()
+            invitationTap=robot.tap?.second ?: 0L
+            if(invitation!=null) emotions.event("SparkPending")
+        }
         if (behavior == Behavior.GREET) {
             care.apply("SeeFace")
             emotions.event(if (robot.detection.familiar.isEmpty()) "InteractWithUnnamedFace" else "InteractWithNamedFace")
@@ -192,76 +329,362 @@ internal class RobotSession(private val app: Application) {
         reaction = scope.launch {
             val mood = when (behavior) {
                 Behavior.REST, Behavior.CHARGE -> Mood.SLEEPY
+                Behavior.BORED -> Mood.SAD
                 Behavior.GREET, Behavior.TAP -> Mood.HAPPY
                 Behavior.INVITE -> Mood.EXCITED
-                else -> Mood.CURIOUS
+                else -> restingExpression()
             }
             expression = mood
             robot.express(mood)
-            if (!prefs.getBoolean("muted", false)) robot.speakSamples(vocalize(behavior, ++serial))
+            // Every timeline shares this monotonic coroutine clock and lease.
+            if (robot.telemetry?.blocked == false) {
+                robot.setHead(when(behavior) { Behavior.REST -> -0.1f; Behavior.EXPLORE, Behavior.CUBE -> -0.12f; else -> 0.3f })
+                if (behavior == Behavior.INVITE || behavior == Behavior.GREET) robot.setLift(48f)
+            }
+            if(behavior in setOf(Behavior.GREET,Behavior.INVITE,Behavior.REST,Behavior.CHARGE,Behavior.BORED)) {
+                vocal(behaviorVoice(behavior),mood,interrupt=false)
+            }
             if (behavior == Behavior.GREET && !prefs.getBoolean("muted", false)) {
                 robot.detection.takeIf { it.fresh }?.familiar?.firstOrNull()?.let { name ->
                     val frames = speech.synthesize(name, Mood.HAPPY)
-                    if (frames.isNotEmpty() && lease.valid(token, ControlOwner.AUTONOMY)) robot.speakSamples(frames)
+                    awaitExpression()
+                    if(frames.isNotEmpty() && lease.valid(token,ControlOwner.AUTONOMY) && robot.speakSamples(frames,priority=3)) emotions.event("GreetingSayName")
                 }
             }
-            // Every timeline shares this monotonic coroutine clock and lease.
-            if (robot.telemetry?.blocked == false) robot.setHead(if (behavior == Behavior.REST) -0.1f else 0.3f)
             delay(450)
             if (!lease.valid(token, ControlOwner.AUTONOMY)) return@launch
+            if (behavior == Behavior.GREET) {
+                try {
+                    repeat(12) {
+                        if(!lease.valid(token,ControlOwner.AUTONOMY)) return@launch
+                        val face=robot.detection.takeIf { it.fresh }?.tracks?.firstOrNull() ?: return@repeat
+                        robot.setHead(((.5f-face.y)*.65f+.25f).coerceIn(-.15f,.65f))
+                        if(movement && kotlin.math.abs(face.x-.5f)>.22f) {
+                            robot.drive(0,if(face.x>.5f) -1 else 1,35f)
+                        } else robot.stop()
+                        delay(100)
+                    }
+                } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
+            }
+            if (behavior == Behavior.CUBE && movement) {
+                val cube=robot.cubeVision?.poses.orEmpty().filter { freshCube(it.cubeId)!=null }
+                    .minByOrNull { kotlin.math.hypot(it.rightMm,it.forwardMm) }
+                val state=robot.telemetry
+                if(cube!=null && state!=null) {
+                    val bearing=kotlin.math.atan2(cube.rightMm,cube.forwardMm)
+                    turnToward(state.heading-bearing,token)
+                }
+            }
+            if (behavior == Behavior.LOOK && movement && heldCubeId==null) {
+                val state=robot.telemetry
+                if(state!=null) {
+                    robot.setHead(if(serial++%2==0) -.12f else .3f)
+                    turnToward(state.heading+if(serial%2==0) .55 else -.55,token)
+                }
+            }
+            if (behavior == Behavior.STRETCH) {
+                robot.setHead(0.15f);robot.setLift(65f);delay(700)
+                if (!lease.valid(token, ControlOwner.AUTONOMY)) return@launch
+                robot.setLift(32f);robot.setHead(-0.1f);delay(450)
+            }
+            if (behavior == Behavior.SEEK_CUBE && movement) {
+                val state=robot.telemetry ?: return@launch
+                val remembered=worldModel.nearest(state,SystemClock.elapsedRealtime(),robot.cubeIds)
+                if(remembered!=null) {
+                    val heading=worldModel.headingTo(state,remembered)
+                    robot.setHead(-0.12f)
+                    turnToward(heading,token)
+                    delay(800)
+                    if(freshCube(remembered.id)==null) worldModel.forget(remembered.id)
+                }
+            }
             if (behavior == Behavior.EXPLORE && movement) {
-                val initial = robot.telemetry ?: return@launch
-                val end = SystemClock.elapsedRealtime() + 1800
-                val turn = if (++serial % 3 == 0) 0 else if (serial % 2 == 0) 1 else -1
-                var previousX = initial.x; var previousY = initial.y
-                var progressAt = SystemClock.elapsedRealtime()
-                while (SystemClock.elapsedRealtime() < end) {
-                    if (!lease.valid(token, ControlOwner.AUTONOMY) || robot.telemetry?.blocked != false) return@launch
-                    val state = robot.telemetry ?: return@launch
-                    val seen = robot.detection.takeIf { it.fresh }
-                    if (turn == 0 && (seen == null || seen.abruptChange)) { trace("Exploration interrupted by camera change or missing frame"); break }
-                    if (turn == 0 && kotlin.math.hypot(state.x-initial.x,state.y-initial.y)>35f) break
-                    if (turn == 0) {
-                        if (kotlin.math.hypot(state.x-previousX,state.y-previousY)>2f) {
+                val initial=robot.telemetry ?: return@launch
+                if(!turnToward(worldModel.explorationHeading(initial,SystemClock.elapsedRealtime()),token)) {
+                    trace("Exploration turn did not reach its heading")
+                    policy.defer(Behavior.EXPLORE,SystemClock.elapsedRealtime()+5000)
+                    return@launch
+                }
+                val origin=robot.telemetry ?: return@launch
+                val end=SystemClock.elapsedRealtime()+2400
+                var previousX=origin.x;var previousY=origin.y
+                var progressAt=SystemClock.elapsedRealtime()
+                try {
+                    while(SystemClock.elapsedRealtime()<end) {
+                        if(!lease.valid(token,ControlOwner.AUTONOMY) || robot.telemetry?.blocked!=false) return@launch
+                        val state=robot.telemetry ?: return@launch
+                        val seen=robot.detection.takeIf { it.fresh }
+                        if(seen==null) break
+                        worldModel.observeObstacles(seen.obstacles,SystemClock.elapsedRealtime())
+                        if(worldModel.pathBlocked(state,SystemClock.elapsedRealtime())) {
+                            worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
+                            trace("Camera obstacle observations blocked this route")
+                            break
+                        }
+                        if(robot.cubeVision?.poses?.any { SystemClock.elapsedRealtime()-it.at<500 && it.forwardMm<260 && kotlin.math.abs(it.rightMm)<100 }==true) {
+                            worldModel.traversalFailed(state,SystemClock.elapsedRealtime());break
+                        }
+                        val calibration=robot.cameraCalibration?.let { c -> robot.image?.let { c.forImage(it.width,it.height) } }
+                        val closeUnknown=calibration!=null && robot.cubeVision?.visibleMarkers?.any { marker ->
+                            SystemClock.elapsedRealtime()-marker.at<500 &&
+                                kotlin.math.abs(marker.centerX-calibration.cx)<calibration.fx*.32 &&
+                                marker.corners.maxOf { it.x }-marker.corners.minOf { it.x }>calibration.fx*30/200
+                        }==true
+                        if(closeUnknown) { worldModel.traversalFailed(state,SystemClock.elapsedRealtime());break }
+                        if(kotlin.math.hypot(state.x-origin.x,state.y-origin.y)>150f) break
+                        if(kotlin.math.hypot(state.x-previousX,state.y-previousY)>3f) {
                             previousX=state.x;previousY=state.y;progressAt=SystemClock.elapsedRealtime()
                         }
-                        if (SystemClock.elapsedRealtime()-progressAt>700) { trace("Exploration stopped: no odometry progress"); emotions.event("DrivingActionFailedWithAbort"); break }
-                    } else if (SystemClock.elapsedRealtime()>end-1200) break
-                    robot.drive(if(turn==0) 1 else 0,turn)
-                    delay(80)
+                        if(SystemClock.elapsedRealtime()-progressAt>700) {
+                            worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
+                            emotions.event("DrivingActionFailedWithAbort")
+                            trace("No observed forward progress; choosing a different route next time")
+                            break
+                        }
+                        robot.drive(1,0,100f);delay(70)
+                    }
+                } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
+                robot.telemetry?.let {
+                    if(lease.valid(token,ControlOwner.AUTONOMY) && robot.telemetryFresh && !it.blocked && kotlin.math.hypot(it.x-origin.x,it.y-origin.y)>=100f)
+                        emotions.event("DrivingActionSucceeded")
                 }
-                robot.stop()
             }
-            delay(900)
-            if (lease.valid(token, ControlOwner.AUTONOMY)) { expression = Mood.CURIOUS; robot.express(expression) }
+            if (behavior == Behavior.INVITE || behavior == Behavior.GREET) robot.setLift(32f)
+            delay(500)
+            if (lease.valid(token, ControlOwner.AUTONOMY)) { expression = restingExpression(); robot.express(expression) }
             delay(1000)
         }
     }
-    fun save() = care.save()
+    private suspend fun turnToward(heading: Double,token: Long): Boolean {
+        val deadline=SystemClock.elapsedRealtime()+3000
+        try {
+            while(SystemClock.elapsedRealtime()<deadline && lease.valid(token,ControlOwner.AUTONOMY)) {
+                val state=robot.telemetry ?: return false
+                if(state.blocked || !robot.telemetryFresh) return false
+                val error=kotlin.math.atan2(kotlin.math.sin(heading-state.heading),kotlin.math.cos(heading-state.heading))
+                if(kotlin.math.abs(error)<0.12) return true
+                robot.drive(0,if(error>0) 1 else -1,40f);delay(70)
+            }
+        } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
+        return false
+    }
+    private fun visibleHand(): HandObservation? {
+        val observation = robot.detection.takeIf { it.fresh }
+        val current = observation?.hands?.firstOrNull() ?: observation?.nearbyMotion?.let {
+            HandObservation(it.x,it.y,it.span,HandGesture.OTHER,it.at)
+        }
+        if(current!=null) lastSeenHand=current
+        return lastSeenHand?.takeIf { SystemClock.elapsedRealtime()-it.at<1200 }
+    }
+    private fun reactToPet() {
+        val observed=robot.observedPet ?: return
+        lastPetReacted=observed.kind
+        val token=lease.epoch
+        activity=Behavior.PET.title
+        reaction=scope.launch {
+            robot.stop()
+            vocal(if(observed.kind==PetKind.CAT) VoiceIntent.CAT else VoiceIntent.DOG,Mood.CURIOUS)
+            val head=robot.telemetry?.headAngle ?: 0f
+            try {
+                robot.setHead((head+.07f).coerceIn(-.2f,.6f));robot.setLift(45f)
+                delay(700)
+                if(!lease.valid(token,ControlOwner.AUTONOMY)) return@launch
+                robot.setLift(32f);robot.setHead(head)
+                awaitExpression();delay(300)
+            } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.setLift(32f) }
+        }
+    }
+    private fun reactToHand() {
+        val token=lease.take(ControlOwner.AUTONOMY)
+        activity="Playing with your hand"
+        trace("Responding to ${visibleHand()?.gesture}")
+        reaction=scope.launch {
+            try {
+                expression=Mood.CURIOUS
+                robot.express(expression)
+                val initial=visibleHand()
+                if(initial!=null && initial.span>0.6f && movement) {
+                    val until=SystemClock.elapsedRealtime()+350
+                    while(SystemClock.elapsedRealtime()<until && lease.valid(token,ControlOwner.AUTONOMY)) {
+                        robot.drive(-1,0,45f);delay(70)
+                    }
+                    robot.stop()
+                }
+                val initialPoke=robot.pokedAt
+                var bumped=false
+                var raisedHeight: Float?=null
+                repeat(18) { frame ->
+                    if(!lease.valid(token,ControlOwner.AUTONOMY)) return@launch
+                    val hand=visibleHand() ?: return@launch
+                    robot.faceFrame(Mood.CURIOUS,(hand.x-0.5f)*2,1.1f)
+                    robot.setHead(((0.5f-hand.y)*0.7f+0.15f).coerceIn(-0.2f,0.6f))
+                    if(frame==2) robot.setLift(if(hand.gesture==HandGesture.FIST) 58f else 50f)
+                    if(hand.gesture==HandGesture.FIST && frame in 3..7 && !bumped) {
+                        val height=robot.telemetry?.liftHeight
+                        if(height!=null && kotlin.math.abs(height-58f)<3) raisedHeight=height
+                        val pushed=height!=null && raisedHeight?.let { kotlin.math.abs(height-it)>4 }==true
+                        if(robot.pokedAt>initialPoke || pushed) {
+                            bumped=true
+                            care.apply("FistBump",freeplay=true)
+                            vocal(VoiceIntent.LAUGH,Mood.HAPPY)
+                        }
+                    }
+                    if(frame==8) robot.setLift(32f)
+                    if(movement && frame<10 && kotlin.math.abs(hand.x-0.5f)>0.18f) robot.drive(0,if(hand.x>0.5f) -1 else 1,28f)
+                    delay(120)
+                }
+                expression=Mood.HAPPY;robot.express(expression)
+            } finally {
+                if(lease.valid(token,ControlOwner.AUTONOMY)) { robot.stop();robot.setLift(32f) }
+            }
+        }
+    }
+    fun lookAtCube(index: Int,duration: Long=550) {
+        val pose=robot.cubeIds.getOrNull(index)?.let { freshCube(it) }
+        val gaze=pose?.let { (kotlin.math.atan2(it.rightMm,it.forwardMm)*2).toFloat().coerceIn(-1f,1f) } ?: 0f
+        faceAt(Mood.CURIOUS,gaze,1f,duration)
+        pose?.let {
+            val observedHead=it.observer?.headAngle ?: return@let
+            robot.setHead((observedHead-kotlin.math.atan2(it.downMm,it.forwardMm).toFloat()).coerceIn(-.2f,.65f))
+        }
+    }
+    fun faceAt(mood: Mood,gaze: Float,openness: Float=1f,duration: Long=500) {
+        expression=mood;directedGaze=gaze.coerceIn(-1f,1f);directedOpenness=openness
+        directedUntil=SystemClock.elapsedRealtime()+duration.coerceAtLeast(0)
+        robot.faceFrame(mood,gaze,openness)
+    }
+    fun save() { care.save();emotions.save() }
     fun describeActivity(text: String) { detail = text; trace(text) }
     fun cue(mood: Mood, behavior: Behavior = Behavior.TAP) {
-        expression = mood
+        val intent = when(mood) {
+            Mood.SAD -> VoiceIntent.DISAPPOINTMENT
+            Mood.SURPRISED -> VoiceIntent.SURPRISE
+            Mood.ANGRY -> VoiceIntent.FRUSTRATION
+            Mood.SLEEPY -> VoiceIntent.SIGH
+            Mood.EXCITED -> VoiceIntent.DELIGHT
+            else -> when(behavior) {
+                Behavior.GREET -> VoiceIntent.GREETING
+                Behavior.CUBE,Behavior.LOOK -> VoiceIntent.CURIOUS
+                Behavior.REST -> VoiceIntent.SIGH
+                else -> VoiceIntent.GIGGLE
+            }
+        }
+        vocal(intent,mood)
+    }
+    fun vocal(intent: VoiceIntent, mood: Mood = Mood.CURIOUS, interrupt: Boolean = true) {
+        expression=mood
         robot.express(mood)
-        if (!prefs.getBoolean("muted", false)) robot.safetySound(vocalize(when(mood) { Mood.SAD -> VoiceIntent.DISAPPOINTMENT; Mood.SURPRISED -> VoiceIntent.SURPRISE; Mood.ANGRY -> VoiceIntent.FRUSTRATION; else -> when(behavior) { Behavior.GREET -> VoiceIntent.GREETING; Behavior.CUBE -> VoiceIntent.CURIOUS; else -> VoiceIntent.GIGGLE } }, SystemClock.elapsedRealtime().toInt()))
+        voiceJob?.cancel()
+        val request=++voiceRequest
+        val token=lease.epoch
+        val owner=lease.owner
+        voiceJob=scope.launch {
+            val frames=if(prefs.getBoolean("muted",false)) emptyList() else
+                withContext(Dispatchers.Default) { vocalize(intent,request.toInt()) }
+            if(request!=voiceRequest || !lease.valid(token,owner)) return@launch
+            val accepted=frames.isEmpty() || if(owner==ControlOwner.SAFETY) robot.safetySound(frames,interrupt=interrupt)
+                else robot.speakSamples(frames,interrupt=interrupt,priority=if(owner==ControlOwner.ACTIVITY) 2 else 1)
+            if(accepted) {
+                vocalExpression=intent
+                vocalDuration=if(frames.isEmpty()) (intent.duration*1000).toLong() else frames.size*744L*1000/22050
+                vocalStarted=SystemClock.elapsedRealtime()
+            }
+        }
+    }
+    private suspend fun awaitExpression() {
+        voiceJob?.join()
+        if(vocalExpression==null) return
+        val remaining=vocalDuration-(SystemClock.elapsedRealtime()-vocalStarted)
+        if(remaining>0) delay(remaining.coerceAtMost(3500))
+    }
+    fun departCharger() {
+        if (!active || !robot.telemetryFresh || robot.telemetry?.unsafe != false) {
+            describeActivity("Departure unavailable: ${safetyReason()}"); return
+        }
+        resume(true)
+        val token = lease.epoch
+        activity = "Waking up"
+        wakingUp = true
+        reaction = scope.launch {
+            robot.setHead(0.3f)
+            delay(450)
+            if (!lease.valid(token, ControlOwner.AUTONOMY)) return@launch
+            if (robot.telemetry?.onCharger == true) {
+                activity = "Leaving charger"
+                robot.leaveCharger()
+                delay(100)
+                while (robot.departureInProgress) {
+                    if (!lease.valid(token, ControlOwner.AUTONOMY)) return@launch
+                    val state = robot.telemetry
+                    if (!robot.telemetryFresh || state == null || state.pickedUp || state.falling) {
+                        pause("Departure stopped: ${safetyReason()}"); return@launch
+                    }
+                    delay(50)
+                }
+                robot.stop()
+                if (robot.telemetry?.onCharger == true) {
+                    pause("Charger departure did not clear the contacts. Check the ramp and retry."); return@launch
+                }
+                emotions.event("DriveOffCharger")
+            }
+            wakingUp = false
+            activity = "Freeplay"
+            trace("Wake and charger departure completed")
+        }
+    }
+    private fun safetyReason(): String {
+        val state = robot.telemetry ?: return "waiting for telemetry"
+        return when {
+            !robot.connected -> "connection lost"
+            !robot.telemetryFresh -> "telemetry stopped arriving"
+            state.pickedUp -> "picked up"
+            state.falling -> "fall detected"
+            state.cliff -> "cliff sensor triggered"
+            else -> "state flags 0x${state.flags.toString(16)}"
+        }
+    }
+    private fun rejectActivity(reason: String) {
+        describeActivity(reason)
+        if(active && robot.connected && !robot.speaking) vocal(VoiceIntent.REFUSAL,Mood.SAD)
     }
     fun runActivity(title: String, sparkCost: Int = 0, block: suspend RobotSession.() -> Unit) {
-        if (!active || robot.telemetry?.blocked != false || SystemClock.elapsedRealtime() - robot.telemetryAt !in 0..299) {
-            describeActivity("Place Cozmo on the floor, off the charger, and connect first."); return
+        if (!active || robot.telemetry?.blocked != false || !robot.telemetryFresh) {
+            rejectActivity("Place Cozmo on the floor, off the charger, and connect first."); return
         }
-        if (title != "Tune Up" && (needs.tune <= 3.1f || needs.energy <= 3.1f && title != "Feeding")) {
-            describeActivity(if (needs.tune <= 3.1f) "Cozmo needs a Tune Up first." else "Cozmo needs a cube snack first."); return
+        if (title != "Tune Up" && title != CubeTrick.PLACE.title && (needs.tune <= 3.1f || needs.energy <= 3.1f && title != "Feeding")) {
+            rejectActivity(if (needs.tune <= 3.1f) "Cozmo needs a Tune Up first." else "Cozmo needs a cube snack first."); return
         }
-        if (!care.spend(sparkCost)) { describeActivity("No Sparks left. Resume Freeplay and accept Cozmo's free invitations."); return }
-        val returnToFreeplay = autonomous
+        if (!care.spend(sparkCost)) { rejectActivity("No Sparks left. Resume Freeplay and accept Cozmo's free invitations."); return }
+        val rewardedActivity=sparkCost>0 || invitation==title
+        val returnToFreeplay = autonomouslyEngaged
         takeover(ControlOwner.ACTIVITY)
+        returnFromActivity=returnToFreeplay
         activity = title; detail = ""; invitation = null
         val token = lease.epoch
         reaction = scope.launch {
-            try { block(); lastAction = ActionOutcome.Completed(title) }
+            try {
+                block()
+                if(rewardedActivity) emotions.event("SuccessfulSpark")
+                awaitExpression()
+                lastAction = ActionOutcome.Completed(title)
+            }
             catch (cancelled: CancellationException) { lastAction = ActionOutcome.Cancelled(title); throw cancelled }
             catch (failure: Exception) {
+                if(!lease.valid(token,ControlOwner.ACTIVITY)) throw CancellationException("Control changed")
                 lastAction = ActionOutcome.Failed(title, failure.message ?: "Activity interrupted")
-                emotions.event("PickingOrPlacingActionFailedWithAbort"); describeActivity(failure.message ?: "Activity interrupted"); cue(Mood.SAD)
+                robot.stop()
+                policy.defer(Behavior.CUBE_PLAY,SystemClock.elapsedRealtime()+5000)
+                policy.defer(Behavior.PLACE_CUBE,SystemClock.elapsedRealtime()+15000)
+                policy.defer(Behavior.IDENTIFY,SystemClock.elapsedRealtime()+15000)
+                emotions.event("PickingOrPlacingActionFailedWithAbort")
+                describeActivity(failure.message ?: "Activity interrupted")
+                vocal(VoiceIntent.CONFUSED,Mood.SAD)
+                if(lease.valid(token,ControlOwner.ACTIVITY) && robot.telemetryFresh && robot.telemetry?.blocked==false) {
+                    // Release an uncertain grasp before returning to exploration.
+                    robot.setLift(32f)
+                    delay(550)
+                }
+                awaitExpression()
             }
             finally {
                 if (lease.valid(token, ControlOwner.ACTIVITY)) {
@@ -275,30 +698,64 @@ internal class RobotSession(private val app: Application) {
         }
     }
     suspend fun waitUntil(timeout: Long, condition: () -> Boolean): Boolean = withTimeoutOrNull(timeout) {
-        while (!condition()) {
-            if (robot.telemetry?.unsafe != false || SystemClock.elapsedRealtime() - robot.telemetryAt !in 0..299) error("Robot state changed; activity stopped")
-            delay(40)
+        val token=lease.epoch
+        val owner=lease.owner
+        var reached=false
+        while(!reached) {
+            if(!lease.valid(token,owner)) throw CancellationException("Control changed")
+            if(robot.telemetry?.unsafe!=false || !robot.telemetryFresh) error("Robot state changed; activity stopped")
+            reached=condition()
+            if(!reached) delay(40)
         }
         true
     } ?: false
     suspend fun liftTo(height: Float): Boolean {
+        val requestedAt=SystemClock.elapsedRealtime()
         robot.setLift(height)
-        return waitUntil(2500) { kotlin.math.abs((robot.telemetry?.liftHeight ?: -100f) - height) < 3f }
+        return waitUntil(2500) { robot.telemetryAt>requestedAt && kotlin.math.abs((robot.telemetry?.liftHeight ?: -100f)-height)<3f }
     }
     suspend fun headTo(angle: Float): Boolean {
+        val requestedAt=SystemClock.elapsedRealtime()
         robot.setHead(angle)
-        return waitUntil(2500) { kotlin.math.abs((robot.telemetry?.headAngle ?: -10f) - angle) < 0.08f }
+        return waitUntil(2500) { robot.telemetryAt>requestedAt && kotlin.math.abs((robot.telemetry?.headAngle ?: -10f)-angle)<.08f }
     }
     fun sleep() {
         pause("Sleeping · resume Freeplay to wake")
         expression = Mood.SLEEPY
         robot.express(expression)
-        if (!prefs.getBoolean("muted", false)) robot.safetySound(vocalize(VoiceIntent.YAWN, ++serial))
+        val token=lease.epoch
+        sleepJob=scope.launch {
+            vocal(VoiceIntent.YAWN,Mood.SLEEPY)
+            awaitExpression()
+            if(lease.valid(token,ControlOwner.SAFETY) && active && robot.telemetryFresh && robot.telemetry?.unsafe==false) {
+                vocal(VoiceIntent.SNORE,Mood.SLEEPY)
+                awaitExpression()
+            }
+        }
     }
-    fun requestGame(name: String) { invitation = name }
+    fun acceptInvitation() {
+        when(val requested=invitation) {
+            "Tune Up" -> tuneUp()
+            "Feeding" -> feed()
+            else -> OriginalGame.entries.firstOrNull { it.title==requested }?.let { startGame(it) }
+        }
+    }
+    fun openBonusBox() {
+        if(care.boxes<=0) return
+        val before=care.unlocked
+        care.openBox()
+        val song=Song.entries.firstOrNull { it.unlockKey in care.unlocked && it.unlockKey !in before }
+        detail=if(song!=null) "Bonus box: 5 Sparks and ${song.title}" else "Bonus box: 5 Sparks"
+        if(active && !busy) vocal(VoiceIntent.REWARD,Mood.EXCITED)
+    }
+    fun requestGame(name: String) {
+        invitation=name;invitedAt=SystemClock.elapsedRealtime()
+        invitationTap=robot.tap?.second ?: 0L
+    }
     fun close() {
         pause("Disconnected")
         loop?.cancel(); loop = null; active = false; lastTick = 0
+        heldCubeId=null
         robot.disconnect()
     }
 }

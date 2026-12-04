@@ -1,0 +1,45 @@
+# Cozmo recreation work list
+
+Goal: an autonomous, fast, playful, interactive robot companion. Do not mark this finished from compilation or simulated behavior. No simulated-room tests; use implementation review and actual hardware observations when the robot is available.
+
+## Core behavior
+
+- Finish coherent Freeplay activities with interruption priorities and useful motion, rather than tiny timed nudges.
+- Recognize and identify real cubes automatically, approach them, pick them up, carry, roll, place, stack, knock over and play.
+- Remember observed cubes after looking away; reacquire them before manipulation and recover when tracking or a physical action fails.
+- React to a hand entering view, follow it with eyes/head, interact with the lift, and respond appropriately to people, pickup, placement, charging and obstacles.
+- Preserve the music the user liked. Suppress meaningless repeated noises and radio-event chatter.
+
+## Fix audio in general
+
+- Audit and correct native sample format, resampling, packet cadence, buffering, playback levels, peak limiting and audible distortion.
+- Prevent OLED/motion traffic from starving audio. Prevent low-priority reactions from cutting off speech, songs or an ongoing meaningful vocalization.
+- Provide explicit audio priorities, cancellation, mute/volume behavior, fades and context-specific variation.
+- Compare original recordings and native engine behavior with exported replacement PCM and actual speaker playback. Packet counts alone do not establish sound quality.
+
+## Complete original audio feature coverage
+
+- Inventory every original voice/effect/music/UI event and its bank/routing, variants, duration and triggering context from the supplied 3.6.6 package.
+- Implement the full original vocal repertoire: greetings, curiosity, effort, anticipation, delight, laughter/giggles, surprise, frustration, anger, disappointment, sighs, yawns, sleep/snoring, requests, refusals and contextual reactions.
+- Cover original cube, movement, care, game, trick, reward, connection and interface sound events.
+- Restore complete song coverage and speech/name playback behavior, including timing and output routing.
+- Use original media only as the reference. The user's chosen deliverables remain newly created replacement audio/artwork; do not silently substitute bundled stock assets.
+
+## Complete original facial feature coverage
+
+- Inventory all original procedural-eye controls, authored face animations, trigger maps, selection weights, mood/head-angle variants and timelines.
+- Implement more than seven static moods: expressive eye shape, position, scale, angle, eyelids, asymmetry, gaze tracking and transitions.
+- Cover idle, social, surprise, effort, play, win/loss, care, needs, sleep, frustration, failure and recovery expression families, plus non-eye face animations.
+- Synchronize face, voice, head, lift, body and cube/backpack light cues using one interruptible timeline.
+- Track each original trigger family as implemented, incomplete or missing, with source evidence and observed physical results kept distinct.
+
+## Delivery
+
+- Keep Code Lab, Robot Lab and routine building excluded.
+- Keep useful custom games/chat secondary.
+- Preserve existing user data.
+- Finish the implementation and publish the corrected source/APK; do not describe partial feature coverage as original-app parity.
+
+## Current delivery boundary
+
+The 0.3.1 source contains startup/departure race fixes, lift angle-to-height decoding, explicit service shutdown, faster sustained movement, quiet idle reactions, offline hand detection with a motion fallback, automatic LED/marker association, cube memory/reacquisition and a nineteen-control procedural-eye renderer. The original complete audio repertoire, full authored facial repertoire, and physical acceptance of the latest interaction changes remain unfinished. Earlier simulated-room work was removed at the user's request; it is not acceptance evidence.

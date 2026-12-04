@@ -13,15 +13,23 @@ import org.opencv.core.*
 import org.opencv.imgproc.Imgproc
 import kotlin.math.*
 
+internal data class MarkerCandidate(val corners: List<Point>, val pixels: ByteArray, val at: Long) {
+    val centerX get() = corners.map { it.x }.average()
+    val centerY get() = corners.map { it.y }.average()
+}
+
 /** Learns the real cube's printed faces locally; never treats course QR codes as cube poses. */
 internal class CubeVision(context: Context) {
     private val prefs = context.getSharedPreferences("cube-markers", 0)
     private data class Template(val type: Int, val pixels: ByteArray, val widthMm: Double)
     private val templates = mutableListOf<Template>()
+    @Volatile var unknownVisible = 0; private set
+    @Volatile var visibleMarkers: List<MarkerCandidate> = emptyList(); private set
     @Volatile var poses: List<CubePose> = emptyList(); private set
-    @Volatile var status = "Teach a printed cube face to enable visual approaches"; private set
+    @Volatile var status = "Looking for cube markers"; private set
     private val lock = Any()
     private var generation = 0L
+    private var invalidatedAt = 0L
     init {
         runCatching {
             val a = JSONArray(prefs.getString("templates", "[]"))
@@ -34,7 +42,7 @@ internal class CubeVision(context: Context) {
     }
     fun count(type: Int) = synchronized(lock) { templates.count { it.type == type } }
     fun clear() = synchronized(lock) { generation++; templates.clear(); poses = emptyList(); persist() }
-    fun invalidate() = synchronized(lock) { generation++; poses = emptyList() }
+    fun invalidate() = synchronized(lock) { generation++; invalidatedAt=SystemClock.elapsedRealtime();poses=emptyList();visibleMarkers=emptyList();unknownVisible=0 }
     private fun persist() {
         val a = JSONArray()
         templates.forEach { a.put(JSONObject().put("type", it.type).put("width", it.widthMm)
@@ -54,12 +62,36 @@ internal class CubeVision(context: Context) {
             "Saved cube $type face ${templates.count { it.type == type }}"
         } finally { }
     }
-    fun scan(bitmap: Bitmap, calibration: CameraCalibration?, idsByType: Map<Int, Int>) {
-        if (calibration == null || !OpenCVLoader.initLocal()) { poses = emptyList(); return }
-        val (known, token) = synchronized(lock) { templates.toList() to generation }
-        if (known.isEmpty()) return
+    fun learnFromPulse(candidate: MarkerCandidate, type: Int): Boolean = synchronized(lock) {
+        if(type !in 1..3) return@synchronized false
+        val duplicate=templates.any { template -> template.type==type && template.pixels.indices.count {
+            template.pixels[it]!=candidate.pixels[it] } < 60 }
+        if(duplicate) return@synchronized true
+        if(templates.count { it.type==type }>=6) return@synchronized false
+        templates+=Template(type,candidate.pixels.copyOf(),30.0)
+        generation++;persist();status="Recognized cube $type automatically"
+        true
+    }
+    fun scan(bitmap: Bitmap, calibration: CameraCalibration?, idsByType: Map<Int, Int>, observedAt: Long = SystemClock.elapsedRealtime(), observer: CameraRobotPose? = null) {
+        val (known, token) = synchronized(lock) {
+            if(observedAt<=invalidatedAt) return
+            templates.toList() to generation
+        }
+        if (!OpenCVLoader.initLocal()) { poses = emptyList(); return }
+        val panels=candidates(bitmap)
+        val candidates=mutableListOf<MarkerCandidate>()
+        for((corners,pixels) in panels) {
+            val candidate=MarkerCandidate(corners,pixels,observedAt)
+            if(candidates.none { hypot(it.centerX-candidate.centerX,it.centerY-candidate.centerY)<18 }) candidates+=candidate
+        }
+        if(synchronized(lock) { token!=generation || observedAt<=invalidatedAt }) return
+        visibleMarkers=candidates
+        if(calibration==null) { poses=emptyList();return }
+        val calibrated=calibration.forImage(bitmap.width,bitmap.height)
+        if (known.isEmpty()) { poses=emptyList();unknownVisible=candidates.size;return }
         val result = mutableListOf<CubePose>()
-        for ((quad, pixels) in candidates(bitmap)) {
+        val recognized=mutableListOf<Point>()
+        for ((quad, pixels) in panels) {
             val comparisons = known.map { t ->
                 var best = Double.MAX_VALUE; var rotation = 0
                 for (turn in 0..3) {
@@ -77,10 +109,13 @@ internal class CubeVision(context: Context) {
             if (best.second < 0.85 || rival != null && best.second - rival.second < 0.07) continue
             val id = idsByType[best.first.type] ?: continue
             val ordered = List(4) { quad[(it + best.third) % 4] }
-            estimate(ordered, best.first.widthMm, calibration, id, best.second)?.let { result += it }
+            estimate(ordered, best.first.widthMm, calibrated, id, best.second, observedAt)?.let {
+                result += it.copy(observer=observer);recognized+=Point(quad.map { p -> p.x }.average(),quad.map { p -> p.y }.average())
+            }
         }
         synchronized(lock) {
             if (token == generation) {
+                unknownVisible=candidates.count { candidate -> recognized.none { hypot(it.x-candidate.centerX,it.y-candidate.centerY)<18 } }
                 poses = result.groupBy { it.cubeId }.map { (_, matches) -> matches.maxBy { it.confidence } }
                 status = if (poses.isEmpty()) "Searching for learned cube faces" else "Tracking ${poses.size} cube(s)"
             }
@@ -126,22 +161,27 @@ internal class CubeVision(context: Context) {
         } finally { rgba.release();gray.release();binary.release();hierarchy.release();contours.forEach { it.release() } }
         return found
     }
-    private fun estimate(q: List<Point>, width: Double, c: CameraCalibration, id: Int, confidence: Double): CubePose? {
+    private fun estimate(q: List<Point>, width: Double, c: CameraCalibration, id: Int, confidence: Double, observedAt: Long): CubePose? {
         val s=width/2
         val objectPoints=MatOfPoint3f(Point3(-s,s,0.0),Point3(s,s,0.0),Point3(s,-s,0.0),Point3(-s,-s,0.0))
-        val imagePoints=MatOfPoint2f(*q.toTypedArray())
+        val deskewed=q.map { Point(it.x-c.fx*c.skew*(it.y-c.cy)/c.fy,it.y) }
+        val imagePoints=MatOfPoint2f(*deskewed.toTypedArray())
         val camera=Mat.eye(3,3,CvType.CV_64F)
         camera.put(0,0,c.fx);camera.put(1,1,c.fy);camera.put(0,2,c.cx);camera.put(1,2,c.cy)
-        val distortion=MatOfDouble(0.0,0.0,0.0,0.0); val rotation=Mat();val translation=Mat();val projected=MatOfPoint2f();val matrix=Mat()
+        val distortion=MatOfDouble(*(if(c.distortion.isEmpty()) List(8) { 0.0 } else c.distortion).toDoubleArray()); val rotation=Mat();val translation=Mat();val projected=MatOfPoint2f();val matrix=Mat()
         try {
             if (!Calib3d.solvePnP(objectPoints,imagePoints,camera,distortion,rotation,translation,false,Calib3d.SOLVEPNP_IPPE_SQUARE)) return null
             val forward=translation.get(2,0)[0];val right=translation.get(0,0)[0]
             if (!forward.isFinite() || forward !in 30.0..1500.0) return null
             Calib3d.projectPoints(objectPoints,rotation,translation,camera,distortion,projected)
-            val error=projected.toArray().zip(q).map { (a,b) -> hypot(a.x-b.x,a.y-b.y) }.average()
+            val error=projected.toArray().zip(deskewed).map { (a,b) -> hypot(a.x-b.x,a.y-b.y) }.average()
             if (error>3.0) return null
             Calib3d.Rodrigues(rotation,matrix)
-            return CubePose(id,right,forward,atan2(matrix.get(0,2)[0],matrix.get(2,2)[0]),confidence,SystemClock.elapsedRealtime(),translation.get(1,0)[0])
+            val down=translation.get(1,0)[0]
+            val nx=matrix.get(0,2)[0];val ny=matrix.get(1,2)[0];val nz=matrix.get(2,2)[0]
+            val facing=if(nx*right+ny*down+nz*forward<0) 1.0 else -1.0
+            val normal=CameraVector(nx*facing,ny*facing,nz*facing)
+            return CubePose(id,right,forward,atan2(normal.right,normal.forward),confidence,observedAt,down,surfaceNormal=normal)
         } finally { listOf(objectPoints,imagePoints,camera,distortion,rotation,translation,projected,matrix).forEach { it.release() } }
     }
 }

@@ -21,7 +21,17 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Assemble APK (tests deferred)
+      - name: Restore persistent APK signing key
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_DEBUG_KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_DEBUG_KEYSTORE" || { echo "Missing persistent signing key"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/workshop-signing"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/workshop-signing/debug.jks"
+          echo "WORKSHOP_DEBUG_KEYSTORE=$RUNNER_TEMP/workshop-signing/debug.jks" >> "$GITHUB_ENV"
+      - name: Assemble APK
         run: ./gradlew --no-daemon :app:assembleDebug
       - name: Verify the APK signature
         run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk'
@@ -56,5 +66,5 @@ jobs:
             gh release create "$tag" release/cozmo-workshop-debug.apk \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
               --title "Android APK build $GITHUB_RUN_NUMBER" \
-              --notes "Automated debug APK from a successful main build. This APK uses a CI debug key and may require a clean install."
+              --notes "Automated debug APK from a successful main build. This APK uses the persistent Workshop development signing key. Versions signed with an older disposable key cannot be updated in place."
           fi

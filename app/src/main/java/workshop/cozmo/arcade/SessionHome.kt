@@ -24,8 +24,11 @@ internal fun SessionHome(session: RobotSession) {
         Text(session.activity, style = MaterialTheme.typography.titleLarge)
         if (session.detail.isNotBlank()) Text(session.detail, style = MaterialTheme.typography.bodyLarge)
         Text("${session.care.sparks} Sparks · ${session.care.tokens}/3 care tokens · ${session.care.boxes} bonus boxes")
-        if (session.care.boxes > 0) Button(onClick = session.care::openBox) { Text("Open bonus box") }
+        if (session.care.boxes > 0) Button(onClick = session::openBonusBox) { Text("Open bonus box") }
         Text("Energy ${session.needs.energy.toInt()}% · Play ${session.needs.play.toInt()}% · Tune Up ${session.needs.tune.toInt()}%")
+        val observed = session.robot.detection.takeIf { it.fresh }
+        if(observed==null) Text("Waiting for a fresh camera view.")
+        else Text("In view: ${observed.faces} faces · ${observed.hands.size} hands · ${session.robot.cubeVision?.poses?.count { android.os.SystemClock.elapsedRealtime()-it.at in 0..499 } ?: 0} cubes")
         Text("Needs are part of play. Battery: ${session.robot.telemetry?.voltage?.let { "%.2f V".format(it) } ?: "waiting"}")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Life", "Play", "Care").forEach { tab -> FilterChip(section == tab, { section = tab }, { Text(tab) }) }
@@ -40,14 +43,14 @@ internal fun SessionHome(session: RobotSession) {
                     Text("Allow Freeplay movement", Modifier.weight(1f))
                     Switch(movement, { movement = it; if (session.autonomous) session.resume(it) })
                 }
-                Text("Use a clear, level floor. Freeplay takes short steps and turns on a clear floor. Teach printed cube faces in Care to enable cube play.")
+                Text("Use a clear, level floor. Wave toward Cozmo's camera to play. He identifies nearby cubes by flashing their lights, then approaches and plays with them.")
                 Button(enabled = ready, onClick = { if (session.autonomous) session.pause() else session.resume(movement) }) {
                     Text(if (session.autonomous) "Pause Freeplay" else "Resume Freeplay")
                 }
                 OutlinedButton(enabled = ready, onClick = session::sleep) { Text("Go to sleep") }
                 session.invitation?.let { invitation ->
-                    Text("Cozmo wants to play $invitation")
-                    Button(enabled = ready, onClick = { session.startGame(OriginalGame.entries.first { it.title == invitation }) }) { Text("Accept invitation · free") }
+                    Text("Cozmo wants to play $invitation. Tap a cube to accept, or use the button below.")
+                    Button(enabled = ready, onClick = session::acceptInvitation) { Text("Accept invitation · free") }
                 }
             }
             "Play" -> {
@@ -55,6 +58,9 @@ internal fun SessionHome(session: RobotSession) {
                 Row { Text("Play with a friend", Modifier.weight(1f)); Switch(friend, { friend = it }) }
                 OriginalGame.entries.forEach { game ->
                     Button(enabled = ready && !session.busy, onClick = { session.startGame(game, friend && game != OriginalGame.KEEPAWAY) }) { Text("${game.title} · 1 Spark") }
+                    val key="original-${game.name.lowercase()}"
+                    val played=session.settings.getInt("$key-played",0)
+                    if(played>0) Text("$played games · You ${session.settings.getInt("$key-human-wins",0)} wins · Cozmo ${session.settings.getInt("$key-cozmo-wins",0)} wins · ${session.settings.getInt("$key-draws",0)} draws")
                 }
                 Text("Quick Tap: matching colors mean tap. Keepaway: slide the cube away from his pounce. Memory Match: repeat the growing sequence.")
             }
@@ -87,7 +93,7 @@ internal fun SessionHome(session: RobotSession) {
                 Button(enabled = ready && !session.busy, onClick = { session.guardDog() }) { Text("Guard dog · 1 Spark") }
                 Button(enabled = ready && !session.busy, onClick = { session.bouncer() }) { Text("Bouncer · 1 Spark") }
                 CubeTrick.entries.forEach { trick ->
-                    OutlinedButton(enabled = ready && !session.busy, onClick = { session.cubeTrick(trick) }) { Text("${trick.title} · 1 Spark") }
+                    OutlinedButton(enabled = ready && !session.busy, onClick = { session.cubeTrick(trick) }) { Text(if(trick==CubeTrick.PLACE) "${trick.title} · free" else "${trick.title} · 1 Spark") }
                 }
                 Song.entries.forEach { song ->
                     OutlinedButton(enabled = ready && !session.busy && song.unlockKey in session.care.unlocked, onClick = { session.sing(song) }) { Text(if (song.unlockKey in session.care.unlocked) "Sing ${song.title} · 1 Spark" else "${song.title} · bonus box unlock") }
@@ -99,7 +105,11 @@ internal fun SessionHome(session: RobotSession) {
             }
         }
         OutlinedButton(onClick = { diagnostics = !diagnostics }) { Text(if (diagnostics) "Hide activity log" else "Show activity log") }
-        if (diagnostics) session.traces.take(25).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (diagnostics) {
+            Text(session.robot.visionStatus,style=MaterialTheme.typography.bodySmall)
+            Text(session.robot.handVisionStatus,style=MaterialTheme.typography.bodySmall)
+            session.traces.take(25).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
+        }
         Spacer(Modifier.height(20.dp))
     }
 }

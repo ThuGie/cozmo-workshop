@@ -30,7 +30,21 @@ enum class Mood(val label: String, val pitch: Float) {
     }
 }
 
-internal fun encodeFace(mood: Mood): ByteArray = encodeFacePixels { x, y -> mood.lit(x, y) }
+internal fun encodeFace(mood: Mood): ByteArray {
+    val pixels=ProceduralEyes.render(mood)
+    return encodeDisplayFrame(pixels)
+}
+
+internal fun encodeDisplayFrame(pixels: BooleanArray): ByteArray {
+    require(pixels.size==128*32)
+    for(columns in intArrayOf(1,2,4,8)) {
+        val encoded=encodeFacePixels { x,y -> pixels[y*128+(x/columns*columns+columns/2).coerceAtMost(127)] }
+        if(encoded.size<=188) return encoded
+    }
+    // The compressed firmware message has a fixed limit. Retain readable eyes
+    // if a future authored frame is too detailed for that limit.
+    return encodeFacePixels { x,y -> (x in 31..52 || x in 75..96) && y in 7..24 }
+}
 
 internal fun encodeFacePixels(pixel: (Int, Int) -> Boolean): ByteArray {
     val bytes = mutableListOf<Int>()
@@ -80,7 +94,7 @@ internal fun encodeCozmoSample(sample: Int): Byte {
     return ((if (pcm < 0) 0x80 else 0) or (exponent shl 4) or mantissa).toByte()
 }
 
-internal fun packLeveledSpeech(pcm: IntArray): List<ByteArray> {
+internal fun packLeveledSpeech(pcm: IntArray, targetRms: Double = 15000.0, raiseOnly: Boolean = true): List<ByteArray> {
     val peak = pcm.maxOfOrNull { kotlin.math.abs(it) } ?: return emptyList()
     val threshold = maxOf(128, peak / 18)
     var active = 0
@@ -91,7 +105,7 @@ internal fun packLeveledSpeech(pcm: IntArray): List<ByteArray> {
         active++
     }
     val rms = if (active == 0) 0.0 else kotlin.math.sqrt(energy / active)
-    val scale = if (rms == 0.0) 1.0 else (15000.0 / rms).coerceIn(1.0, 10.0)
+    val scale = if (rms == 0.0) 1.0 else (targetRms / rms).coerceIn(if(raiseOnly) 1.0 else 0.1, if(raiseOnly) 10.0 else 2.0)
     return List((pcm.size + 743) / 744) { frame ->
         ByteArray(744) { index ->
             val sample = pcm.getOrElse(frame * 744 + index) { 0 }

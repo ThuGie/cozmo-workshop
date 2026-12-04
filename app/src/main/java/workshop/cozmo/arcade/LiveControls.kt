@@ -52,7 +52,7 @@ internal fun CameraPanel(robot: LiveRobot) {
             else Image(image.asImageBitmap(), "Live view from Cozmo’s camera", Modifier.fillMaxSize())
         }
     }
-    if (robot.sceneLabels.isNotEmpty()) Text("Scene: " + robot.sceneLabels.joinToString())
+    if (robot.groundedSceneLabels.isNotEmpty()) Text("Scene: " + robot.groundedSceneLabels.joinToString())
     val observed = robot.detection
     if (observed.fresh) {
         Text("${observed.faces} faces · " + if (observed.markers.isEmpty()) "No course markers"
@@ -76,7 +76,7 @@ internal fun DrivePad(robot: LiveRobot,enabled: Boolean,owner: ControlOwner = Co
         activeToken=token;gesture++
         return token to gesture
     }
-    fun owns(token: Long,id: Long)=enabledLatest && gesture==id && session.owns(token,owner)
+    fun owns(token: Long,id: Long)=enabledLatest && robot.telemetryFresh && robot.telemetry?.blocked==false && gesture==id && session.owns(token,owner)
     LaunchedEffect(held,enabled) {
         val direction=held
         if(!enabled || direction==null) { held=null;return@LaunchedEffect }

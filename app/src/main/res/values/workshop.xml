@@ -1,0 +1,10 @@
+<resources>
+    <color name="workshop_background">#131A1B</color>
+    <color name="workshop_mint">#A8F0CB</color>
+    <style name="Theme.Workshop" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/workshop_background</item>
+        <item name="android:colorAccent">@color/workshop_mint</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

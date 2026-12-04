@@ -41,7 +41,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private var lastCubeReaction = 0L
     private var lastHandReaction = 0L
     private var lastSeenHand: HandObservation? = null
-    private var expression = Mood.CURIOUS
+    private var expression by mutableStateOf(Mood.CURIOUS)
+    val currentMood get()=expression
     private var vocalExpression: VoiceIntent? = null
     private var vocalStarted = 0L
     private var vocalDuration = 0L
@@ -76,7 +77,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     var active by mutableStateOf(false); private set
     var autonomous by mutableStateOf(false); private set
     var wakingUp by mutableStateOf(false); private set
-    var movement by mutableStateOf(false); private set
+    var movement by mutableStateOf(prefs.getBoolean("freeplay-movement",true)); private set
     var activity by mutableStateOf("Paused"); private set
     val emotions = EmotionModel(app)
     val companion = LocalCompanion(app)
@@ -166,7 +167,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 if (state?.pickedUp == true && previousState?.pickedUp != true) {
                     record(ObservationEvent.PickedUp(now))
                     if(hiccupsRemaining>0) { scheduleHiccups(now,true);trace("Hiccups cured by pickup") }
-                    if (autonomous || busy) { pause("Picked up · resume when placed down"); vocal(VoiceIntent.PICKUP,Mood.SURPRISED) }
+                    if (autonomous || busy || lease.owner==ControlOwner.MANUAL) { pause("Picked up · resume when placed down"); vocal(VoiceIntent.PICKUP,Mood.SURPRISED) }
                 } else if (state?.pickedUp == false && previousState?.pickedUp == true) {
                     record(ObservationEvent.PlacedDown(now)); vocal(VoiceIntent.PUTDOWN,Mood.HAPPY)
                 }
@@ -205,7 +206,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         state.pitch > 0.7f || state.pitch < -0.7f -> "on a slope"
                         else -> "upright"
                     }
-                    if (orientation != lastOrientation && orientation != "upright" && (autonomous || busy)) {
+                    if (orientation != lastOrientation && orientation != "upright" && (autonomous || busy || lease.owner==ControlOwner.MANUAL)) {
                         pause("I'm $orientation · place me upright and resume")
                         cue(Mood.SURPRISED)
                     }
@@ -218,8 +219,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 previousState = state
                 if (wakePending && robot.connected && state?.unsafe == false && robot.telemetryFresh) {
                     wakePending = false
-                    resume(true)
-                    if (state.onCharger) departCharger()
+                    resume(movement)
+                    if (state.onCharger && movement) departCharger()
                     vocal(VoiceIntent.WAKE,Mood.HAPPY)
                 }
                 val detection = robot.detection.takeIf { it.fresh }
@@ -237,7 +238,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 if(state!=null && world.fresh) home.observe(state,worldModel,now)
                 val crossingRamp = wakingUp && robot.departureInProgress && robot.telemetryFresh &&
                     state?.pickedUp == false && !state.falling
-                if ((autonomous || busy) && !world.safe && !crossingRamp) {
+                if ((autonomous || busy || lease.owner==ControlOwner.MANUAL) && !world.safe && !crossingRamp) {
                     pause("Movement paused: ${safetyReason()}")
                     if(world.fresh) vocal(VoiceIntent.ALARM,Mood.SURPRISED)
                 }
@@ -340,6 +341,11 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             catch(_: LinkageError) { personalityStatus="Local AI runtime unavailable" }
         }
     }
+    fun allowFreeplayMovement(allowed: Boolean) {
+        movement=allowed
+        prefs.edit().putBoolean("freeplay-movement",allowed).apply()
+        if(autonomous) resume(allowed)
+    }
     fun resume(allowMovement: Boolean = movement) {
         val state = robot.telemetry
         if (!active || !robot.connected || !robot.telemetryFresh || state?.unsafe != false) {
@@ -348,6 +354,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         cancelActions(ControlOwner.AUTONOMY)
         robot.enableControl(true)
         movement = allowMovement
+        prefs.edit().putBoolean("freeplay-movement",allowMovement).apply()
         autonomous = true
         activity = "Freeplay"
         trace("Freeplay resumed; movement=$movement")
@@ -415,6 +422,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         }
         val token = lease.epoch
         activity = behavior.title
+        detail = ""
         if (behavior == Behavior.INVITE) {
             val games=OriginalGame.entries.filter { robot.cubeIds.size>=it.cubes }
             invitation=when {
@@ -527,7 +535,11 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         if(!lease.valid(token,ControlOwner.AUTONOMY) || robot.telemetry?.blocked!=false) return@launch
                         val state=robot.telemetry ?: return@launch
                         val seen=robot.detection.takeIf { it.fresh }
-                        if(seen==null) break
+                        if(seen==null) {
+                            detail="Waiting for a fresh camera view"
+                            trace("Exploration held: fresh decoded camera observations required; ${robot.visionStatus}")
+                            break
+                        }
                         worldModel.observeObstacles(seen.obstacles,SystemClock.elapsedRealtime())
                         if(worldModel.pathBlocked(state,SystemClock.elapsedRealtime())) {
                             worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
@@ -726,7 +738,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         if (!active || !robot.telemetryFresh || robot.telemetry?.unsafe != false) {
             describeActivity("Departure unavailable: ${safetyReason()}"); return
         }
-        resume(true)
+        resume(movement)
         val token = lease.epoch
         activity = "Waking up"
         wakingUp = true

@@ -49,7 +49,9 @@ internal class LiveRobot(
     private val openSocket: () -> DatagramSocket?
 ) {
     constructor(context: Context, manager: ConnectivityManager, cameraEnabled: Boolean = true) :
-        this(context, cameraEnabled, { openCozmoSocket(manager) })
+        this(context, cameraEnabled, { openCozmoSocket(manager,
+            context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE!=0 &&
+                android.os.Build.HARDWARE in setOf("ranchu","goldfish")) })
     private data class Command(val id: Int, val payload: ByteArray, val following: List<Command> = emptyList()) {
         fun packets() = listOf(this) + following
         fun contains(id: Int) = this.id == id || following.any { it.id == id }
@@ -734,13 +736,18 @@ internal class LiveRobot(
 
     private companion object {
         @Suppress("DEPRECATION")
-        fun openCozmoSocket(manager: ConnectivityManager): DatagramSocket? {
+        fun openCozmoSocket(manager: ConnectivityManager,allowHostBridge: Boolean=false): DatagramSocket? {
             val network = manager.allNetworks.firstOrNull { candidate ->
                 manager.getNetworkCapabilities(candidate)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true &&
                     manager.getLinkProperties(candidate)?.linkAddresses?.any {
                         it.address.hostAddress?.startsWith("172.31.1.") == true
                     } == true
-            } ?: return null
+            }
+            // Android emulator -> host relay -> physical Cozmo. No fake peer or data.
+            if(network==null) {
+                if(!allowHostBridge) return null
+                return DatagramSocket().apply { connect(InetAddress.getByName("10.0.2.2"),15551) }
+            }
             val socket = DatagramSocket()
             try {
                 network.bindSocket(socket)

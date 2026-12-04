@@ -44,7 +44,6 @@ private val Shapes = listOf("Circle", "Square", "Triangle")
 class MainActivity : ComponentActivity() {
     private lateinit var live: LiveRobot
     private lateinit var localCompanion: LocalCompanion
-    private val cleanup = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
     private var foreground by mutableStateOf(false)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,7 +62,6 @@ class MainActivity : ComponentActivity() {
     }
     override fun onResume() { super.onResume(); foreground = true }
     override fun onPause() { foreground = false; if (!(application as WorkshopApplication).session.autonomous && !(application as WorkshopApplication).session.busy) live.quiesce(); super.onPause() }
-    override fun onDestroy() { super.onDestroy() }
 }
 
 @Composable
@@ -143,7 +141,7 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                                 Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("Extra games", fontSize = 40.sp, fontWeight = FontWeight.Black, lineHeight = 42.sp)
-                                        Text("Workshop games · original games in development")
+                                        Text("Workshop games · original games on Home")
                                     }
                                     Eyes(Modifier.size(108.dp, 72.dp), "Happy", reduced)
                                 }
@@ -169,7 +167,10 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                             }
                         }
                         page == "Home" -> SessionHome(session)
-                        page == "Explorer" -> LiveExplorer(live, foreground)
+                        page == "Explorer" -> {
+                            LaunchedEffect(Unit) { preferences.edit().putBoolean("explorer-used",true).apply() }
+                            LiveExplorer(live, foreground)
+                        }
                         page == "Companion" -> Companion(live, localCompanion, muted, foreground, volume) { level ->
                             volume = level
                             preferences.edit().putInt("robot-volume", level).apply()
@@ -616,6 +617,19 @@ private fun Companion(
                     }
                 }
             }
+            if(soundboard) {
+                Text("Vocal expressions")
+                VoiceIntent.entries.chunked(2).forEach { row ->
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        row.forEach { intent ->
+                            OutlinedButton(enabled=live.connected && !muted,onClick={
+                                takeControl()
+                                session.vocal(intent)
+                            }) { Text(intent.name.lowercase().replace('_',' ').replaceFirstChar { it.uppercase() }) }
+                        }
+                    }
+                }
+            }
             val state = live.telemetry
             Text(when {
                 state?.pickedUp == true -> "Picked up"
@@ -639,8 +653,14 @@ private fun Companion(
             scope.launch {
                 try {
                     val fallback = ScriptedResponder.reply(prompt, if (live.telemetry?.charging == true) "Charging" else "Ready")
-                    val generated = if (prepared) local.reply(prompt, expression, scene) else null
-                    modelStatus = if (prepared) local.replyStatus else "Scripted reply · model not enabled"
+                    val generated = if(local.installed) {
+                        try {
+                            local.prepare();prepared=true
+                            local.reply(prompt,expression,scene).also { modelStatus=local.replyStatus }
+                        } catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                        catch(_: Exception) { modelStatus="Model unavailable · scripted reply";null }
+                        catch(_: LinkageError) { modelStatus="AI runtime unavailable · scripted reply";null }
+                    } else { modelStatus="Scripted reply · import a local model for AI";null }
                     response = generated?.let { CompanionReply(it, expression.label) } ?: fallback
                     if (!muted) {
                         val frames = speech.synthesize(response.text, expression)

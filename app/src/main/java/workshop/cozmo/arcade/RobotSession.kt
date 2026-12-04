@@ -14,6 +14,12 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val policy = BehaviorPolicy()
     private val cubePlay=CubePlayMemory()
+    val home=ChargerHome()
+    var returnHomeToRest by mutableStateOf(prefs.getBoolean("home-at-rest",true)); private set
+    fun enableReturnHomeToRest(enabled: Boolean) {
+        returnHomeToRest=enabled
+        prefs.edit().putBoolean("home-at-rest",enabled).apply()
+    }
     private val lease = ActionLease()
     private var loop: Job? = null
     private var reaction: Job? = null
@@ -48,6 +54,23 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private var lastEye = 0L
     private var lastOrientation = "upright"
     private var lastShake = 0L
+    private var nextHiccup=0L
+    private var hiccupsRemaining=0
+    private fun scheduleHiccups(now: Long,cured: Boolean=false) {
+        hiccupsRemaining=0
+        nextHiccup=now+(if(cured) 600000L else 0L)+kotlin.random.Random.nextLong(300000,3300001)
+    }
+    private fun tickHiccups(now: Long) {
+        if(nextHiccup==0L) scheduleHiccups(now)
+        if(now<nextHiccup || !prefs.getBoolean("explorer-used",false) || !autonomous || busy ||
+            wakingUp || heldCubeId!=null || robot.speaking || !robot.telemetryFresh || robot.telemetry?.blocked!=false) return
+        if(hiccupsRemaining==0) hiccupsRemaining=kotlin.random.Random.nextInt(5,11)
+        vocal(VoiceIntent.HICCUP,Mood.SURPRISED,interrupt=false)
+        hiccupsRemaining--
+        if(hiccupsRemaining==0) scheduleHiccups(now)
+        else nextHiccup=now+kotlin.random.Random.nextLong(4500,8001)
+        trace("Hiccup · $hiccupsRemaining remaining")
+    }
     private var serial = 0
     private val worldModel = LocalWorld()
     var active by mutableStateOf(false); private set
@@ -61,6 +84,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private var commentaryJob: Job? = null
     private var lastCommentaryAttempt=0L
     private val commentedScenes=linkedMapOf<String,Long>()
+    private val spokenComments=ArrayDeque<String>()
     var personalityLine by mutableStateOf(""); private set
     var personalityStatus by mutableStateOf("Import a local model for spontaneous comments"); private set
     var personalityEnabled by mutableStateOf(prefs.getBoolean("llm-personality",true)); private set
@@ -80,6 +104,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     val busy get() = reaction?.isActive == true && lease.owner == ControlOwner.ACTIVITY
     internal val settings get() = prefs
     internal val actionEpoch get() = lease.epoch
+    internal val actionOwner get() = lease.owner
+    internal suspend fun awaitVoiceStart() { voiceJob?.join() }
+    internal suspend fun awaitVoiceFinish() { awaitExpression() }
     internal val navigationWorld get()=worldModel
     var heldCubeId by mutableStateOf<Int?>(null); private set
     fun recordCubePlay(trick: CubeTrick,id: Int,success: Boolean) {
@@ -94,10 +121,10 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         lastObservation = event
         when(event) {
             is ObservationEvent.PickedUp,is ObservationEvent.PlacedDown -> {
-                worldModel.invalidate();robot.invalidateTracking();heldCubeId=null
+                worldModel.invalidate();robot.invalidateTracking();heldCubeId=null;home.invalidate("robot repositioned")
             }
             is ObservationEvent.LocalizationLost -> {
-                worldModel.invalidate();robot.invalidateTracking()
+                worldModel.invalidate();robot.invalidateTracking();home.invalidate("localization lost")
             }
             is ObservationEvent.CubeMoved -> worldModel.forget(event.cube,event.at)
         }
@@ -138,9 +165,10 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 val state = robot.telemetry
                 if (state?.pickedUp == true && previousState?.pickedUp != true) {
                     record(ObservationEvent.PickedUp(now))
-                    if (autonomous || busy) { pause("Picked up · resume when placed down"); cue(Mood.SURPRISED, Behavior.GREET) }
+                    if(hiccupsRemaining>0) { scheduleHiccups(now,true);trace("Hiccups cured by pickup") }
+                    if (autonomous || busy) { pause("Picked up · resume when placed down"); vocal(VoiceIntent.PICKUP,Mood.SURPRISED) }
                 } else if (state?.pickedUp == false && previousState?.pickedUp == true) {
-                    record(ObservationEvent.PlacedDown(now)); cue(Mood.CURIOUS, Behavior.CUBE)
+                    record(ObservationEvent.PlacedDown(now)); vocal(VoiceIntent.PUTDOWN,Mood.HAPPY)
                 }
                 if(state?.cliff==true && previousState?.cliff!=true) emotions.event("CliffDetected")
                 if (state?.falling == true && previousState?.falling != true) care.apply("Fall")
@@ -184,7 +212,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     lastOrientation = orientation
                     val rotation = kotlin.math.sqrt(state.gyroX*state.gyroX + state.gyroY*state.gyroY + state.gyroZ*state.gyroZ)
                     if (state.pickedUp && rotation > 6 && now-lastShake > 5000) {
-                        lastShake=now; care.apply("DizzySoft"); emotions.event("ReactToUnexpectedMovement"); cue(Mood.SURPRISED)
+                        lastShake=now; care.apply("DizzySoft"); emotions.event("ReactToUnexpectedMovement"); vocal(VoiceIntent.DIZZY,Mood.SURPRISED)
                     }
                 }
                 previousState = state
@@ -192,7 +220,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     wakePending = false
                     resume(true)
                     if (state.onCharger) departCharger()
-                    cue(Mood.HAPPY, Behavior.GREET)
+                    vocal(VoiceIntent.WAKE,Mood.HAPPY)
                 }
                 val detection = robot.detection.takeIf { it.fresh }
                 if(detection?.faces?.let { it>0 }==true || detection?.hands?.isNotEmpty()==true ||
@@ -206,6 +234,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     robot.cubeIds.size, (robot.tap?.second ?: 0) / 1_000_000, robot.cubeVision?.poses?.any { now - it.at in 0..499 } == true, emotions.social, emotions.excitement, (detection?.hands?.isNotEmpty() == true || detection?.nearbyMotion != null) && now-lastHandReaction > 8000,
                     robot.cubeVision?.visibleMarkers?.any { now-it.at<600 } == true && (robot.cubeVision?.unknownVisible ?: 0)>0 && robot.cubeIds.isNotEmpty(),
                     state?.let { worldModel.nearest(it,now,robot.cubeIds)!=null } == true, heldCubeId!=null,now-lastSocialAt>60000,pet?.kind?.takeIf { it!=lastPetReacted })
+                if(state!=null && world.fresh) home.observe(state,worldModel,now)
                 val crossingRamp = wakingUp && robot.departureInProgress && robot.telemetryFresh &&
                     state?.pickedUp == false && !state.falling
                 if ((autonomous || busy) && !world.safe && !crossingRamp) {
@@ -248,6 +277,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     }
                     lastEye = now
                 }
+                tickHiccups(now)
                 tickPersonality(now)
                 if (now - lastSave > 15_000) { save(); lastSave = now }
                 delay(33)
@@ -263,7 +293,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             "Current invitation: ${invitation ?: "none"}. " +
             "Visible object labels (classifier estimates, not certainty): $labels. " +
             "Visible faces: ${seen?.faces?.toString() ?: "unknown (no fresh camera)"}; familiar names: ${seen?.familiar.orEmpty().sorted()}. " +
-            "Visible identified cubes: $cubes. Held cube: ${heldCubeId!=null}."
+            "Visible identified cubes: $cubes. Held cube: ${heldCubeId!=null}. Hiccup episode: ${hiccupsRemaining>0}."
     }
     private fun tickPersonality(now: Long) {
         if(!personalityEnabled || prefs.getBoolean("muted",false) || commentaryJob?.isActive==true ||
@@ -285,18 +315,20 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     "Use a fun exclamation or playful thought, at most 12 words. " +
                     "No assistant language, stage directions or invented details. " +
                     "Only call a ball a football if the supplied label actually says football. " +
-                    "Say SKIP if nothing merits a comment.",mood,facts)
+                    "Say SKIP if nothing merits a comment. Recent things you said: ${spokenComments.takeLast(4)}",mood,facts,spontaneous=true)
                 // A slow model must never narrate an old scene or speak after Stop/takeover.
                 if(!personalityEnabled || !lease.valid(token,owner) || personalityFacts()!=facts || robot.speaking) {
                     personalityStatus="Discarded comment: context changed"; return@launch
                 }
                 if(line==null) { personalityStatus=companion.replyStatus; return@launch }
-                val words=line.trim().trim('"').take(120)
-                if(words.isBlank() || words.equals("SKIP",true)) { personalityStatus="Listening and looking"; return@launch }
+                val words=line.trim().trim('"').split(Regex("\\s+")).take(16).joinToString(" ").take(120)
+                if(words.isBlank() || words.trimEnd('.','!').equals("SKIP",true) || spokenComments.any { it.equals(words,true) }) { personalityStatus="Listening and looking"; return@launch }
                 val frames=personalitySpeech.synthesize(words,mood)
                 if(!personalityEnabled || !lease.valid(token,owner) || personalityFacts()!=facts || robot.speaking) return@launch
                 if(frames.isEmpty()) { personalityStatus="Offline speech voice unavailable"; return@launch }
                 if(robot.speakSamples(frames,interrupt=false,priority=1)) {
+                    spokenComments.addLast(words)
+                    while(spokenComments.size>12) spokenComments.removeFirst()
                     personalityLine=words
                     personalityStatus="Spontaneous on-device comment"
                     commentedScenes[facts]=SystemClock.elapsedRealtime()
@@ -361,6 +393,10 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         else -> Mood.CURIOUS
     }
     private fun play(behavior: Behavior) {
+        if(behavior==Behavior.REST && movement && returnHomeToRest && home.available(worldModel) &&
+            robot.telemetry?.onCharger==false && heldCubeId==null) {
+            findHome();return
+        }
         if (behavior == Behavior.PLACE_CUBE) { cubeTrick(CubeTrick.PLACE,false);return }
         if (behavior == Behavior.IDENTIFY) { identifyCubes(); return }
         if(behavior==Behavior.PET) { reactToPet();return }
@@ -622,6 +658,20 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         directedUntil=SystemClock.elapsedRealtime()+duration.coerceAtLeast(0)
         robot.faceFrame(mood,gaze,openness)
     }
+    fun pronounceName(name: String) {
+        if(!active || name !in robot.familiarFaces?.names.orEmpty()) return
+        val token=lease.epoch;val owner=lease.owner
+        voiceJob?.cancel()
+        voiceJob=scope.launch {
+            val frames=if(prefs.getBoolean("muted",false)) emptyList() else speech.synthesize(name,Mood.HAPPY)
+            if(lease.valid(token,owner) && robot.telemetryFresh && robot.telemetry?.unsafe==false && frames.isNotEmpty()) {
+                expression=Mood.HAPPY
+                robot.express(expression)
+                robot.speakSamples(frames,priority=3)
+                emotions.event("GreetingSayName")
+            }
+        }
+    }
     fun save() { care.save();emotions.save() }
     fun describeActivity(text: String) { detail = text; trace(text) }
     fun cue(mood: Mood, behavior: Behavior = Behavior.TAP) {
@@ -720,7 +770,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         if (!active || robot.telemetry?.blocked != false || !robot.telemetryFresh) {
             rejectActivity("Place Cozmo on the floor, off the charger, and connect first."); return
         }
-        if (title != "Tune Up" && title != CubeTrick.PLACE.title && (needs.tune <= 3.1f || needs.energy <= 3.1f && title != "Feeding")) {
+        if (title != "Find home" && title != "Tune Up" && title != CubeTrick.PLACE.title && (needs.tune <= 3.1f || needs.energy <= 3.1f && title != "Feeding")) {
             rejectActivity(if (needs.tune <= 3.1f) "Cozmo needs a Tune Up first." else "Cozmo needs a cube snack first."); return
         }
         if (!care.spend(sparkCost)) { rejectActivity("No Sparks left. Resume Freeplay and accept Cozmo's free invitations."); return }
@@ -825,6 +875,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         pause("Disconnected")
         loop?.cancel(); loop = null; active = false; lastTick = 0
         heldCubeId=null
+        home.invalidate("session disconnected")
         robot.disconnect()
         scope.launch { companion.close() }
     }

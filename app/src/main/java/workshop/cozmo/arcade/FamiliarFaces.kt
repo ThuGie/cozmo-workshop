@@ -23,6 +23,7 @@ internal class FamiliarFaces(private val context: Context) {
     private var recognizer: FaceRecognizerSF? = null
     private val lock = Any()
     @Volatile private var profiles = restore()
+    private val enrollmentSamples=ArrayDeque<Pair<Long,FloatArray>>()
     @Volatile private var recent: Pair<Long, FloatArray>? = null
     @Volatile var enrollmentEnabled = false
 
@@ -68,12 +69,21 @@ internal class FamiliarFaces(private val context: Context) {
                         val best = match.firstOrNull()
                         tracks += FaceTrack(((face.get(0, 0)[0] + face.get(0, 2)[0] / 2) / bitmap.width).toFloat(),
                             ((face.get(0, 1)[0] + face.get(0, 3)[0] / 2) / bitmap.height).toFloat(),
-                            (face.get(0, 2)[0] / bitmap.width).toFloat(), best?.takeIf { it.second >= 0.48f }?.first)
+                            (face.get(0, 2)[0] / bitmap.width).toFloat(), best?.takeIf { it.second >= 0.48f && it.second-(match.getOrNull(1)?.second ?: 0f)>.08f }?.first)
                         if (best != null && best.second >= 0.48f &&
                             best.second - (match.getOrNull(1)?.second ?: 0f) > 0.08f) identified.add(best.first)
                     } finally { face.release() }
                 }
-                recent = descriptor?.let { SystemClock.elapsedRealtime() to it }
+                synchronized(lock) {
+                    recent = descriptor?.let { SystemClock.elapsedRealtime() to it }
+                    if(!enrollmentEnabled || recent==null) enrollmentSamples.clear()
+                    else {
+                        val sample=recent!!
+                        if(enrollmentSamples.lastOrNull()?.let { cosine(it.second,sample.second)<.6f }==true) enrollmentSamples.clear()
+                        enrollmentSamples.addLast(sample)
+                        while(enrollmentSamples.size>8 || enrollmentSamples.firstOrNull()?.let { sample.first-it.first>5000 }==true) enrollmentSamples.removeFirst()
+                    }
+                }
                 FaceScan(boxes.rows(), descriptor, identified.distinct(), tracks)
             } finally {
                 for (mat in listOf(rgba, bgr, boxes, aligned, feature)) mat.release()
@@ -87,17 +97,30 @@ internal class FamiliarFaces(private val context: Context) {
         val scan = recent?.takeIf { SystemClock.elapsedRealtime() - it.first < 1000 }
             ?: return@synchronized "Put one face in the camera view and try again."
         if (profiles.size >= 8 && name !in profiles) return@synchronized "Remove a profile before saving another."
-        profiles = profiles + (name to scan.second)
+        val samples=enrollmentSamples.filter { scan.first-it.first in 0..5000 && cosine(it.second,scan.second)>=.6f }
+        if(samples.size<4) return@synchronized "Keep one face in view for a moment, then save again."
+        val mean=FloatArray(scan.second.size) { i -> samples.map { it.second[i].toDouble() }.average().toFloat() }
+        val profile=normalize(mean) ?: return@synchronized "Could not capture that face. Try again."
+        profiles = profiles + (name to profile)
         persist()
         "Saved $name on this phone."
     }
 
+    fun rename(old: String,raw: String): String = synchronized(lock) {
+        val name=raw.trim().take(24)
+        if(name.isBlank()) return@synchronized "Enter a name."
+        val profile=profiles[old] ?: return@synchronized "Profile no longer exists."
+        if(name!=old && name in profiles) return@synchronized "That name is already saved."
+        profiles=(profiles-old)+(name to profile)
+        persist()
+        "Renamed to $name."
+    }
     fun remove(name: String) = synchronized(lock) {
         profiles = profiles - name
         persist()
     }
 
-    fun clearFrame() { recent = null }
+    fun clearFrame() = synchronized(lock) { recent = null;enrollmentSamples.clear() }
 
     private fun persist() {
         val json = JSONObject()

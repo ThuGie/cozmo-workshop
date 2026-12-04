@@ -9,8 +9,8 @@ This is source review, not physical acceptance. Full original-app parity is not 
 | Cube play | Association, approach, pickup, carry, place, roll, stack, knock and scene-driven trick selection | Learned templates instead of built-in original marker dictionary; physical success rates unknown |
 | Interaction | Hand tracking, face/name recognition, pet reactions, sensed cube invitations | Phone detector performance and physical responses unverified |
 | Games/care/progression | Original game round logic, Feed, Tune Up, rewards and needs persist | Complete stock timing/reward/reachability equivalence not established |
-| Audio/face | 24 contextual voice intents, 39 song scores, 19 procedural eye controls and contextual overlays | Full original event/clip coverage absent; actual latest speaker quality/synchronization unverified |
-| Find home | Not implemented | Charger localization, approach/alignment, contact-confirmed docking and hardware acceptance required |
+| Audio/face | 40 contextual voice intents, 39 song scores, 19 procedural eye controls and contextual overlays | Full original event/clip coverage absent; actual latest speaker quality/synchronization unverified |
+| Find home | Session-local charger anchor, local route/alignment, bounded reversing and contact/charge confirmation; optional automatic return for rest | No visual charger reacquisition after localization loss; docking and ramp safety require physical acceptance |
 | Local LLM | Session-owned imported LiteRT-LM model powers chat plus spontaneous observation/activity commentary through offline TTS | No model bundled; supported device/model speed, speech quality and semantic reliability require phone verification |
 
 ## LLM corrections made during review
@@ -23,4 +23,14 @@ The prompt supplies a consistent curious, mischievous identity and asks for shor
 
 ## Delivery boundary
 
-Previous successful APK/CI compilation does not verify physical behavior. This audit adds no tests or simulations. Find home should not be advertised as available until the missing localization/docking implementation and real docking sessions exist. Full sound and facial coverage remains an explicit work item in RECREATION-TODO.md.
+Previous successful APK/CI compilation does not verify physical behavior. This audit adds no tests or simulations. Find home is an implementation awaiting physical acceptance; global charger search remains missing. Full sound and facial coverage remains an explicit work item in RECREATION-TODO.md.
+
+## Subsequent implementation pass
+
+- Pyramid play now arranges a second base before top placement; placement and spacing must be observed. Cube reacquisition uses remembered position plus bounded turning/head search before translation.
+- Keepaway uses repeated fresh cube poses within reach, adaptive anticipation/fakeouts, physical tap evidence and visually confirmed withdrawal. Incomplete games fail rather than crediting timed-out rounds.
+- Forty vocal families, animated charging/low-battery overlays, declarative win/loss/pride/repair performances and reference-configured hiccup episodes extend expression.
+- Face enrollment requires four consistent frames; ambiguity margins apply to named tracks. Rename preserves the face vector and enrollment/rename can pronounce the saved name.
+- LLM identity is a system message with a 2048-token context budget; streaming is stopped once the short output limit is reached, with native inference cancellation before conversation deletion. Spontaneous remarks have separate repetition history and do not pollute chat dialogue.
+
+No source audit can close hardware calibration, reliable manipulation, actual speaker listening, locked-screen endurance, stock-app reachability, original timing equivalence or full authored clip coverage. These remain open; the application is not claimed to be 100% equivalent.

@@ -21,6 +21,7 @@ internal fun SessionHome(session: RobotSession) {
     val ready = session.robot.connected && session.robot.telemetry?.blocked == false
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Life with Cozmo", fontSize = 32.sp)
+        if(session.personalityLine.isNotBlank()) Text(session.personalityLine, style=MaterialTheme.typography.bodyLarge)
         Text(session.activity, style = MaterialTheme.typography.titleLarge)
         if (session.detail.isNotBlank()) Text(session.detail, style = MaterialTheme.typography.bodyLarge)
         Text("${session.care.sparks} Sparks · ${session.care.tokens}/3 care tokens · ${session.care.boxes} bonus boxes")
@@ -47,6 +48,14 @@ internal fun SessionHome(session: RobotSession) {
                 Button(enabled = ready, onClick = { if (session.autonomous) session.pause() else session.resume(movement) }) {
                     Text(if (session.autonomous) "Pause Freeplay" else "Resume Freeplay")
                 }
+                Row {
+                    Text("Return home when resting",Modifier.weight(1f))
+                    Switch(session.returnHomeToRest,session::enableReturnHomeToRest)
+                }
+                Text(session.home.status)
+                OutlinedButton(enabled=ready && !session.busy && session.home.available(session.navigationWorld),
+                    onClick=session::findHome) { Text("Find home") }
+                Text("Returns to the charger remembered this session. Keep the charger fixed; picking Cozmo up clears home. ")
                 OutlinedButton(enabled = ready, onClick = session::sleep) { Text("Go to sleep") }
                 session.invitation?.let { invitation ->
                     Text("Cozmo wants to play $invitation. Tap a cube to accept, or use the button below.")

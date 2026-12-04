@@ -32,7 +32,7 @@ internal class CubePlayMemory {
         if(confidence>.25f && ground.size>=3) {
             for((top,_) in ground) {
                 val bases=ground.filter { it.first.cubeId!=top.cubeId }
-                if(bases.size>=2 && abs(bases[0].second.forward-bases[1].second.forward)<20 && abs(bases[0].second.right-bases[1].second.right) in 35.0..60.0)
+                if(bases.size>=2 && hypot(bases[0].second.forward-bases[1].second.forward,bases[0].second.right-bases[1].second.right) in 39.0..400.0)
                     add(CubeTrick.PYRAMID,top.cubeId,40.0+confidence*10.0)
             }
         }

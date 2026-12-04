@@ -133,14 +133,16 @@ internal enum class SoundCue(val title: String, val mood: Mood) {
 
     fun frames(): List<ByteArray> = vocalize(when (this) {
         GREETING -> VoiceIntent.GREETING
-        GOODBYE -> VoiceIntent.SIGH
-        THINKING, TIE -> VoiceIntent.CURIOUS
-        WIN, READY -> VoiceIntent.DELIGHT
-        MISS -> VoiceIntent.DISAPPOINTMENT
-        CUBE_FOUND, PICKED_UP -> VoiceIntent.SURPRISE
+        GOODBYE -> VoiceIntent.GOODBYE
+        THINKING, TIE -> VoiceIntent.THINK
+        WIN -> VoiceIntent.WIN
+        READY -> VoiceIntent.ANTICIPATION
+        MISS -> VoiceIntent.LOSE
+        CUBE_FOUND -> VoiceIntent.SURPRISE
+        PICKED_UP -> VoiceIntent.PICKUP
         CUBE_TAP -> VoiceIntent.GIGGLE
         SNACK -> VoiceIntent.SNACK
-        CHARGING -> VoiceIntent.SLEEP
+        CHARGING -> VoiceIntent.CHARGING
         WARNING -> VoiceIntent.FRUSTRATION
         CHECKUP -> VoiceIntent.CHECKUP
     }, System.nanoTime().toInt())

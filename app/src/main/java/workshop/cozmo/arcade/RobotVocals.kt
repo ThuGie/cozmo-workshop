@@ -15,11 +15,17 @@ internal enum class VoiceIntent(val duration: Double, val pitch: Double, val syl
     REQUEST(1.15,275.0,3,.025), REFUSAL(.65,190.0,2,.035),
     BORED(1.8,180.0,2,.1), CONFUSED(1.1,230.0,3,.035),
     REWARD(1.2,330.0,4,.02), ALARM(.6,400.0,2,.035),
-    CAT(1.6,320.0,2,.05), DOG(1.5,160.0,2,.12)
+    CAT(1.6,320.0,2,.05), DOG(1.5,160.0,2,.12),
+    WAKE(2.0,180.0,3,.08), CONNECT(.75,300.0,3,.015), GOODBYE(1.3,235.0,3,.04),
+    WIN(1.65,345.0,5,.025), LOSE(1.9,170.0,3,.09), PRIDE(1.1,270.0,3,.025),
+    FEAR(.85,360.0,3,.11), PAIN(.45,410.0,1,.12), DIZZY(1.7,210.0,4,.09),
+    PICKUP(.9,350.0,2,.04), PUTDOWN(.8,265.0,2,.025), THINK(1.15,205.0,3,.035),
+    CHARGING(1.4,175.0,3,.035), LOW_BATTERY(1.7,145.0,2,.12),
+    HICCUP(.35,280.0,1,.07), SNEEZE(1.05,290.0,3,.2)
 }
 internal fun behaviorVoice(behavior: Behavior): VoiceIntent = when (behavior) {
     Behavior.REST -> VoiceIntent.YAWN
-    Behavior.CHARGE -> VoiceIntent.SLEEP
+    Behavior.CHARGE -> VoiceIntent.CHARGING
     Behavior.GREET -> VoiceIntent.GREETING
     Behavior.TAP -> VoiceIntent.GIGGLE
     Behavior.INVITE -> VoiceIntent.REQUEST
@@ -60,6 +66,22 @@ internal fun vocalize(intent: VoiceIntent, seed: Int): List<ByteArray> {
         VoiceIntent.ALARM -> intArrayOf(0,1)
         VoiceIntent.CAT -> intArrayOf(1,3)
         VoiceIntent.DOG -> intArrayOf(4,3)
+        VoiceIntent.WAKE -> intArrayOf(3,0,1)
+        VoiceIntent.CONNECT -> intArrayOf(2,1,0)
+        VoiceIntent.GOODBYE -> intArrayOf(0,2,3)
+        VoiceIntent.WIN -> intArrayOf(0,1,2,0,1)
+        VoiceIntent.LOSE -> intArrayOf(0,4,3)
+        VoiceIntent.PRIDE -> intArrayOf(4,0,2)
+        VoiceIntent.FEAR -> intArrayOf(1,1,3)
+        VoiceIntent.PAIN -> intArrayOf(0)
+        VoiceIntent.DIZZY -> intArrayOf(3,0,3,4)
+        VoiceIntent.PICKUP -> intArrayOf(0,1)
+        VoiceIntent.PUTDOWN -> intArrayOf(3,2)
+        VoiceIntent.THINK -> intArrayOf(4,3,4)
+        VoiceIntent.CHARGING -> intArrayOf(3,2,4)
+        VoiceIntent.LOW_BATTERY -> intArrayOf(3,4)
+        VoiceIntent.HICCUP -> intArrayOf(1)
+        VoiceIntent.SNEEZE -> intArrayOf(0,1,4)
     }
     val formants=arrayOf(700.0 to 1150.0,300.0 to 2300.0,450.0 to 1800.0,350.0 to 850.0,500.0 to 1300.0)
     val melody=when(intent) {
@@ -77,6 +99,20 @@ internal fun vocalize(intent: VoiceIntent, seed: Int): List<ByteArray> {
         VoiceIntent.ALARM -> doubleArrayOf(1.0,1.35)
         VoiceIntent.CAT -> doubleArrayOf(1.25,.8)
         VoiceIntent.DOG -> doubleArrayOf(.95,.8)
+        VoiceIntent.WAKE -> doubleArrayOf(.65,.9,1.3)
+        VoiceIntent.CONNECT -> doubleArrayOf(.85,1.1,1.35)
+        VoiceIntent.GOODBYE -> doubleArrayOf(1.2,1.0,.75)
+        VoiceIntent.WIN -> doubleArrayOf(1.0,1.25,1.0,1.4,1.6)
+        VoiceIntent.LOSE -> doubleArrayOf(1.3,.9,.65)
+        VoiceIntent.PRIDE -> doubleArrayOf(.8,1.2,1.0)
+        VoiceIntent.FEAR -> doubleArrayOf(1.1,1.35,1.2)
+        VoiceIntent.DIZZY -> doubleArrayOf(1.3,.7,1.15,.8)
+        VoiceIntent.PICKUP -> doubleArrayOf(.8,1.5)
+        VoiceIntent.PUTDOWN -> doubleArrayOf(1.2,.9)
+        VoiceIntent.THINK -> doubleArrayOf(.9,1.05,.8)
+        VoiceIntent.CHARGING -> doubleArrayOf(1.1,.9,.8)
+        VoiceIntent.LOW_BATTERY -> doubleArrayOf(1.1,.7)
+        VoiceIntent.SNEEZE -> doubleArrayOf(.6,1.1,1.5)
         else -> doubleArrayOf(1.0)
     }
     val rate = 22050.0
@@ -92,6 +128,12 @@ internal fun vocalize(intent: VoiceIntent, seed: Int): List<ByteArray> {
             VoiceIntent.SURPRISE -> 0.8 + progress * 0.75
             VoiceIntent.YAWN -> 0.85 + 0.5 * sin(progress * PI)
             VoiceIntent.SNORE -> 0.9 + 0.15 * sin(progress * PI * 4)
+            VoiceIntent.DIZZY -> 1.0+.3*sin(progress*PI*7)
+            VoiceIntent.FEAR -> 1.1+.08*sin(t*95)
+            VoiceIntent.HICCUP -> .7+.8*sin(progress*PI).pow(3)
+            VoiceIntent.SNEEZE -> if(progress<.7) .65+progress*.5 else 1.5-(progress-.7)*2
+            VoiceIntent.WAKE -> .65+progress*.5
+            VoiceIntent.LOW_BATTERY -> 1.2-progress*.55
             else -> 1.0 + 0.22 * sin(progress * PI * 2)
         }
         val pitch = intent.pitch * variation * melody[syllable % melody.size] * contour * (1 + 0.025 * sin(t * 40))

@@ -8,7 +8,7 @@ import kotlin.math.*
 
 /** A bounded route through the observed local map. Unknown cells are not
  * certified free: fresh perception and sensor interlocks remain mandatory. */
-private fun LocalWorld.route(start: MapPoint,goal: MapPoint,now: Long,clearance: Double): List<MapPoint>? {
+internal fun LocalWorld.route(start: MapPoint,goal: MapPoint,now: Long,clearance: Double): List<MapPoint>? {
     data class Cell(val x: Int,val y: Int)
     data class Entry(val cell: Cell,val cost: Double,val score: Double)
     val step=35.0

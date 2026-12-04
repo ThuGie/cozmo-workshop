@@ -31,9 +31,8 @@ private fun RobotSession.recordGameResult(game: OriginalGame,human: Int,cozmo: I
         .putInt("$key-last-human",human).putInt("$key-last-cozmo",cozmo).putInt("$key-last-friend",friend).apply()
 }
 private fun RobotSession.lightAll(color: Int) = robot.cubeIds.indices.forEach { robot.lightCube(it, color) }
-private fun RobotSession.result(humanWon: Boolean) = vocal(
-    if(humanWon) VoiceIntent.DISAPPOINTMENT else VoiceIntent.DELIGHT,
-    if(humanWon) Mood.SAD else Mood.EXCITED)
+private suspend fun RobotSession.result(humanWon: Boolean) =
+    performReaction(if(humanWon) Reactions.lose else Reactions.win)
 
 /** A round is never credited to Cozmo merely because his lift was commanded. */
 private suspend fun RobotSession.quickTap(friend: Boolean) = coroutineScope {
@@ -94,36 +93,75 @@ private suspend fun RobotSession.quickTap(friend: Boolean) = coroutineScope {
     describeActivity("${if (won) "You won!" else if (cozmo > human && cozmo > second) "Cozmo won!" else "Session ended."} You $human · Cozmo $cozmo${if (friend) " · Friend $second" else ""}")
 }
 private suspend fun RobotSession.keepaway() {
-    var human = 0; var cozmo = 0
-    val cube = robot.cubeIds.first()
-    val skill = settings.getInt("skill-keepaway", 1).coerceIn(0,5)
-    describeActivity("Slide cube 1 toward Cozmo's lift, then pull it away when he pounces. Keep fingers clear of the lift.")
-    repeat(12) {
-        if (human >= 5 || cozmo >= 5) return@repeat
-        check(liftTo(55f)) { "Lift did not reach ready position." }
-        robot.lightCube(0, 0x48ff99)
-        cue(Mood.CURIOUS, Behavior.LOOK)
-        val baseline = robot.lastCubeMovement(cube)?.at ?: 0
-        if (!waitUntil(15000) { robot.lastCubeMovement(cube)?.let { it.at > baseline && it.moving } == true }) {
-            error("No cube movement detected. Slide the cube and try again.")
+    var human=0;var cozmo=0
+    val cube=robot.cubeIds.first()
+    val skill=settings.getInt("skill-keepaway",1).coerceIn(0,5)
+    check(headTo(-.12f)) { "Couldn't look toward the playing cube" }
+    if(freshCube(cube)==null) associateVisibleCubes()
+    describeActivity("Slide cube 1 into view beneath the raised lift, then pull it away when Cozmo pounces. Keep fingers clear.")
+    repeat(16) {
+        if(human>=5 || cozmo>=5) return@repeat
+        check(liftTo(58f)) { "Lift did not reach ready position" }
+        robot.lightCube(0,0x48ff99)
+        vocal(VoiceIntent.ANTICIPATION,Mood.CURIOUS,interrupt=false)
+        var readyAt=0L
+        var measuredAt=0L
+        var samples=0
+        check(waitUntil(20000) {
+            val pose=freshCube(cube)
+            val point=pose?.robotPoint()
+            if(pose==null || point==null || point.forward !in 65.0..160.0 || abs(point.right)>35) {
+                samples=0;readyAt=0
+            } else if(pose.at!=measuredAt) {
+                measuredAt=pose.at
+                if(readyAt==0L) readyAt=SystemClock.elapsedRealtime()
+                samples++
+                faceAt(Mood.CURIOUS,(point.right/70).toFloat().coerceIn(-1f,1f),duration=350)
+            }
+            samples>=3 && SystemClock.elapsedRealtime()-readyAt>350
+        }) { "Cube was not visible within pouncing distance" }
+        // Baiting depends on an actual nearby cube, never just a radio movement.
+        if(Random.nextInt(4)==0) {
+            robot.setLift(48f);delay(180);check(liftTo(58f))
+            delay(Random.nextLong(250,650))
         }
-        delay(Random.nextLong((850-skill*90).toLong(), (1600-skill*110).toLong()))
-        val tap = robot.tap?.second ?: 0
-        val motion = robot.lastCubeMovement(cube)?.at ?: 0
-        robot.lightCube(0, 0xff5a44)
+        val anticipationEnd=SystemClock.elapsedRealtime()+Random.nextLong((500-skill*55).toLong(),(1100-skill*90).toLong())
+        var escapedEarly=false
+        while(SystemClock.elapsedRealtime()<anticipationEnd) {
+            val point=freshCube(cube)?.robotPoint()
+            if(point==null || point.forward !in 60.0..175.0 || abs(point.right)>40) { escapedEarly=true;break }
+            delay(65)
+        }
+        if(escapedEarly) {
+            robot.lightCube(0,0xffcc22)
+            describeActivity("Too soon! Bring the cube back into reach.")
+            vocal(VoiceIntent.CONFUSED,Mood.CURIOUS,interrupt=false);delay(500)
+            return@repeat
+        }
+        val baseline=freshCube(cube)?.robotPoint() ?: error("Playing cube lost before pounce")
+        val tap=SystemClock.elapsedRealtimeNanos()
+        robot.lightCube(0,0xff5a44)
         robot.setLift(32f)
-        val hit = waitUntil(650) { robot.firstTapAfter(tap,setOf(0))!=null }
-        val withdrew = robot.lastCubeMovement(cube)?.let { it.at > motion && it.moving } == true
-        when { hit -> { cozmo++; result(false) }; withdrew -> { human++; result(true) }; else -> cue(Mood.CURIOUS) }
-        describeActivity("You $human · Cozmo $cozmo${if (!hit && !withdrew) " · No confirmed catch or withdrawal" else ""}")
-        delay(1100)
+        var withdrew=false
+        val hit=waitUntil(700) {
+            val point=freshCube(cube)?.robotPoint()
+            if(point!=null && (point.forward-baseline.forward>30 || abs(point.right-baseline.right)>35)) withdrew=true
+            robot.firstTapAfter(tap,setOf(0))!=null
+        }
+        when {
+            hit -> { cozmo++;result(false) }
+            withdrew -> { human++;result(true) }
+            else -> { vocal(VoiceIntent.CONFUSED,Mood.CURIOUS);describeActivity("No confirmed catch or withdrawal; reposition the cube") }
+        }
+        describeActivity("You $human · Cozmo $cozmo")
+        delay(1400)
     }
-    if(human!=cozmo) {
-        settings.edit().putInt("skill-keepaway", (skill+if(human>cozmo) 1 else -1).coerceIn(0,5)).apply()
-        care.apply(if (cozmo > human) "KeepAwayWin" else "KeepAwayLose")
-    }
+    check(maxOf(human,cozmo)>=5) { "No completed Keepaway game; cube interaction could not be confirmed" }
+    settings.edit().putInt("skill-keepaway",(skill+if(human>cozmo) 1 else -1).coerceIn(0,5)).apply()
+    care.apply(if(cozmo>human) "KeepAwayWin" else "KeepAwayLose")
     recordGameResult(OriginalGame.KEEPAWAY,human,cozmo)
-    describeActivity("${if (human > cozmo) "You won!" else if (cozmo > human) "Cozmo won!" else "Draw."} You $human · Cozmo $cozmo")
+    result(human>cozmo)
+    describeActivity("${if(human>cozmo) "You won!" else "Cozmo won!"} You $human · Cozmo $cozmo")
 }
 private suspend fun RobotSession.memoryMatch(friend: Boolean) {
     val colors=listOf(0xff5a44,0x48ff99,0x5599ff)
@@ -227,7 +265,7 @@ internal fun RobotSession.tuneUp() = runActivity("Tune Up") {
     robot.stop()
     check(abs((robot.telemetry?.heading ?: initial.heading) - initial.heading) > 0.15f) { "No confirmed tread movement." }
     care.apply("RepairTreads")
-    cue(Mood.HAPPY, Behavior.GREET)
+    performReaction(Reactions.repaired)
     describeActivity("Tune Up complete · ${needs.tune.toInt()}%")
 }
 internal fun RobotSession.fistBump() = runActivity("Fist bump", 1) {

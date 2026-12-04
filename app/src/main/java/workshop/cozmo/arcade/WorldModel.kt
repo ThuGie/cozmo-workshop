@@ -109,7 +109,15 @@ internal class LocalWorld {
         while(obstacles.size>256) obstacles.remove(obstacles.minByOrNull { it.value.at }!!.key)
     }
     fun robotPosition(robot: Telemetry)=correction.point(robot.x.toDouble(),robot.y.toDouble())
+    fun mapPoint(raw: MapPoint)=correction.point(raw.x,raw.y)
+    fun mapHeading(raw: Double)=raw+correction.rotation
     fun rawHeading(mapHeading: Double)=mapHeading-correction.rotation
+    fun cubeCenter(pose: CubePose): MapPoint? {
+        val observer=pose.observer ?: return null
+        val p=pose.robotPoint(center=true) ?: return null
+        val h=observer.heading.toDouble()
+        return correction.point(observer.x+p.forward*cos(h)+p.right*sin(h),observer.y+p.forward*sin(h)-p.right*cos(h))
+    }
     fun approachGoal(pose: CubePose,standoff: Double): Pair<MapPoint,Double>? {
         val observer=pose.observer ?: return null
         val face=pose.robotPoint() ?: return null
@@ -189,6 +197,7 @@ internal class LocalWorld {
         val p=correction.point(robot.x.toDouble(),robot.y.toDouble())
         return atan2(cube.y-p.y,cube.x-p.x)-correction.rotation
     }
+    fun remembered(id: Int,now: Long)=positions[id]?.takeIf { it.confidence>=.8 && now-it.seenAt in 0..45000 }
     fun nearest(robot: Telemetry,now: Long,ids: List<Int>): RememberedCube? {
         val p=correction.point(robot.x.toDouble(),robot.y.toDouble())
         return positions.values.filter { it.id in ids && it.confidence>=.8 && now-it.seenAt in 0..45000 && hypot(it.x-p.x,it.y-p.y)<1200 }

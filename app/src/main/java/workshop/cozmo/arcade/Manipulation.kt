@@ -77,6 +77,34 @@ internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0) {
     } finally { if(owns(token,ControlOwner.ACTIVITY)) robot.stop() }
 }
 
+internal suspend fun RobotSession.reacquireCube(id: Int) {
+    if(freshCube(id)!=null) return
+    val token=actionEpoch
+    val remembered=navigationWorld.remembered(id,SystemClock.elapsedRealtime()) ?: error("Cube location no longer reliable")
+    val initial=robot.telemetry ?: error("Robot state lost")
+    val expected=navigationWorld.headingTo(initial,remembered)
+    val deadline=SystemClock.elapsedRealtime()+6500
+    try {
+        for(offset in listOf(0.0,-.25,.25)) {
+            while(true) {
+                if(!owns(token,ControlOwner.ACTIVITY)) throw CancellationException("Control changed")
+                check(robot.telemetryFresh && robot.telemetry?.blocked==false) { "Reacquisition interrupted" }
+                check(SystemClock.elapsedRealtime()<deadline) { "Cube was not reacquired" }
+                if(freshCube(id)!=null) return
+                val state=robot.telemetry!!
+                val error=atan2(sin(expected+offset-state.heading),cos(expected+offset-state.heading))
+                if(abs(error)<.08) { robot.stop();break }
+                robot.drive(0,if(error>0) 1 else -1,30f);delay(65)
+            }
+            for(head in listOf(-.15f,.12f)) {
+                check(headTo(head)) { "Couldn't look for the cube" }
+                if(waitUntil(400) { freshCube(id)!=null }) return
+            }
+        }
+        error("Cube not found at its last observed location")
+    } finally { if(owns(token,ControlOwner.ACTIVITY)) robot.stop() }
+}
+
 internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, targetId: Int? = null) = runActivity(trick.title, if (sparked && trick!=CubeTrick.PLACE) 1 else 0) {
     val ids=robot.cubeIds
     check(ids.isNotEmpty()) { "Connect a cube first" }
@@ -87,19 +115,20 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
     check(heldCubeId==null || trick in setOf(CubeTrick.PICKUP,CubeTrick.CARRY,CubeTrick.PLACE,CubeTrick.WORKOUT,CubeTrick.STACK,CubeTrick.PYRAMID)) { "Put down the carried cube first" }
     check(headTo(-0.15f)) { "Head position unavailable" }
     val before=freshCube(first)
-    suspend fun pickup() {
-        if(heldCubeId==first) return
+    suspend fun pickup(id: Int=first) {
+        if(heldCubeId==id) return
+        reacquireCube(id)
         for(attempt in 1..2) {
             describeActivity(if(attempt==1) "Aligning with the cube" else "Trying the pickup from a fresh alignment")
             check(liftTo(32f)) { "Lift could not lower" }
-            approachCube(first,75.0)
+            approachCube(id,75.0)
             driveDistance(20f,1600)
-            val atLift=cubeAfter(first,SystemClock.elapsedRealtime()) ?: error("Cube not visible at the lift")
+            val atLift=cubeAfter(id,SystemClock.elapsedRealtime()) ?: error("Cube not visible at the lift")
             vocal(VoiceIntent.EFFORT,Mood.CURIOUS)
             check(liftTo(60f)) { "Lift did not rise" }
-            val after=cubeAfter(first,SystemClock.elapsedRealtime())
+            val after=cubeAfter(id,SystemClock.elapsedRealtime())
             if(after!=null && after.robotPoint(center=true)?.let { raised -> atLift.robotPoint(center=true)?.let { raised.height-it.height>8 } }==true || robot.telemetry!!.flags and 2!=0) {
-                confirmGrasp(first)
+                confirmGrasp(id)
                 return
             }
             robot.stop()
@@ -107,22 +136,22 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
             if(attempt==1) {
                 emotions.event("PickingOrPlacingActionFailedWithRetry")
                 driveDistance(-18f)
-                check(cubeAfter(first,SystemClock.elapsedRealtime())!=null) { "Cube lost after the missed pickup" }
+                check(cubeAfter(id,SystemClock.elapsedRealtime())!=null) { "Cube lost after the missed pickup" }
             }
         }
         error("Cube pickup was not confirmed after two attempts")
     }
-    suspend fun place() {
-        check(heldCubeId==first) { "No confirmed cube in the lift" }
-        val raised=freshCube(first)
+    suspend fun place(id: Int=first) {
+        check(heldCubeId==id) { "No confirmed cube in the lift" }
+        val raised=freshCube(id)
         check(liftTo(32f)) { "Couldn't lower the cube" }
-        val lowered=cubeAfter(first,SystemClock.elapsedRealtime())
+        val lowered=cubeAfter(id,SystemClock.elapsedRealtime())
         driveDistance(-25f)
-        val leftBehind=cubeAfter(first,SystemClock.elapsedRealtime())
+        val leftBehind=cubeAfter(id,SystemClock.elapsedRealtime())
         check(leftBehind!=null && robot.telemetry!!.flags and 2==0 &&
             (lowered!=null && leftBehind.forwardMm-lowered.forwardMm>10 ||
              raised!=null && leftBehind.robotPoint(center=true)?.let { placed -> raised.robotPoint(center=true)?.let { it.height-placed.height>8 } }==true)) { "Cube placement not visually confirmed" }
-        confirmRelease(first)
+        confirmRelease(id)
     }
     when(trick) {
         CubeTrick.PICKUP -> pickup()
@@ -160,22 +189,57 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
             driveDistance(-18f)
         }
         CubeTrick.PYRAMID -> {
-            val bases=robot.cubeVision?.poses.orEmpty().filter { it.cubeId!=first && freshCube(it.cubeId)!=null }
-            check(bases.size>=2) { "Show three learned cubes. Place two base cubes side by side." }
-            check(abs(bases[0].forwardMm-bases[1].forwardMm)<20 && abs(bases[0].rightMm-bases[1].rightMm) in 35.0..60.0) { "Place the two base cubes side by side, with their fronts aligned." }
+            var bases=robot.cubeVision?.poses.orEmpty().filter { it.cubeId!=first && freshCube(it.cubeId)!=null }
+            check(bases.size>=2) { "Show three identified cubes for the pyramid" }
+            val baseId=bases[0].cubeId
+            val movingId=bases[1].cubeId
+            var baseCenter=navigationWorld.cubeCenter(bases[0]) ?: error("Base location unavailable")
+            val baseApproach=navigationWorld.approachGoal(bases[0],150.0) ?: error("Show the front of a base cube")
+            val baseHeading=baseApproach.second
+            val needsBasePlacement=abs(bases[0].forwardMm-bases[1].forwardMm)>=15 || abs(bases[0].rightMm-bases[1].rightMm) !in 39.0..51.0
+            if(needsBasePlacement) {
+                describeActivity("Arranging the pyramid base cubes")
+                // Move one actual cube beside a stationary base, then verify both.
+                pickup(movingId)
+                check(liftTo(58f)) { "Couldn't hold the second base cube" }
+                val held=freshCube(movingId)?.robotPoint(center=true) ?: error("Held cube geometry unavailable")
+                val side=MapPoint(-sin(baseHeading)*45,cos(baseHeading)*45)
+                val targets=listOf(MapPoint(baseCenter.x+side.x,baseCenter.y+side.y),MapPoint(baseCenter.x-side.x,baseCenter.y-side.y))
+                val goal=targets.map { center ->
+                    center to MapPoint(center.x-held.forward*cos(baseHeading)-held.right*sin(baseHeading),
+                        center.y-held.forward*sin(baseHeading)+held.right*cos(baseHeading))
+                }.firstOrNull { (_,body) -> !navigationWorld.occupied(body,SystemClock.elapsedRealtime(),75.0) }
+                    ?: error("No clear space beside the base cube")
+                navigateToPose(goal.second,baseHeading)
+                place(movingId)
+                check(waitUntil(2000) {
+                    val a=freshCube(baseId)?.let { navigationWorld.cubeCenter(it) }
+                    val b=freshCube(movingId)?.let { navigationWorld.cubeCenter(it) }
+                    a!=null && b!=null && hypot(a.x-b.x,a.y-b.y) in 39.0..53.0 && hypot(b.x-goal.first.x,b.y-goal.first.y)<15
+                }) { "Side-by-side base placement was not visually confirmed" }
+            }
+            bases=listOfNotNull(freshCube(baseId),freshCube(movingId))
+            check(bases.size==2) { "Pyramid bases no longer visible" }
+            val centers=bases.map { navigationWorld.cubeCenter(it) ?: error("Pyramid base position lost") }
+            val midpoint=MapPoint(centers.map { it.x }.average(),centers.map { it.y }.average())
             pickup();check(liftTo(82f))
+            val staging=MapPoint(midpoint.x-cos(baseHeading)*140,midpoint.y-sin(baseHeading)*140)
+            navigateToPose(staging,baseHeading)
             val deadline=SystemClock.elapsedRealtime()+10000
             while(true) {
                 check(SystemClock.elapsedRealtime()<deadline) { "Pyramid alignment timed out" }
-                val a=freshCube(bases[0].cubeId) ?: error("Base cube lost")
-                val c=freshCube(bases[1].cubeId) ?: error("Base cube lost")
-                val right=(a.rightMm+c.rightMm)/2;val forward=(a.forwardMm+c.forwardMm)/2
-                if(abs(right)<8 && forward<90) break
-                robot.drive(if(abs(right)<10) 1 else 0,if(abs(right)>10) { if(right>0) -1 else 1 } else 0)
-                delay(80)
+                val a=freshCube(baseId) ?: error("Base cube lost")
+                val c=freshCube(movingId) ?: error("Base cube lost")
+                val ar=a.robotPoint(center=true) ?: error("Base pose unavailable")
+                val cr=c.robotPoint(center=true) ?: error("Base pose unavailable")
+                val right=(ar.right+cr.right)/2;val forward=(ar.forward+cr.forward)/2
+                if(abs(right)<7 && forward<90) break
+                check(forward>65) { "Pyramid approach too close" }
+                robot.drive(if(abs(right)<9) 1 else 0,if(abs(right)>9) { if(right>0) -1 else 1 } else 0,30f)
+                delay(65)
             }
             robot.stop();check(liftTo(72f));driveDistance(-25f);check(liftTo(32f));delay(400)
-            val top=freshCube(first);val bottom=freshCube(bases[0].cubeId)
+            val top=freshCube(first);val bottom=freshCube(baseId)
             check(top!=null && bottom!=null && top.robotPoint(center=true)?.let { t -> bottom.robotPoint(center=true)?.let { t.height-it.height>25 } }==true) { "Pyramid not visually confirmed" }
             confirmRelease(first)
         }
@@ -198,7 +262,7 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
     if(!sparked && trick in setOf(CubeTrick.PICKUP,CubeTrick.CARRY,CubeTrick.WORKOUT)) {
         place()
     }
-    care.apply(trick.action,freeplay=!sparked);cue(Mood.EXCITED,Behavior.GREET);describeActivity("${trick.title} completed")
+    care.apply(trick.action,freeplay=!sparked);performReaction(Reactions.proud);describeActivity("${trick.title} completed")
     recordCubePlay(trick,first,true)
     } catch(cancelled: CancellationException) {
         throw cancelled

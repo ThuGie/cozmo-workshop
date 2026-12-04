@@ -53,25 +53,25 @@ internal object ProceduralEyes {
         val pulse=sin(progress*PI*intent.syllables).toFloat().let { it*it }
         val base=profile(when(intent) {
             VoiceIntent.FRUSTRATION,VoiceIntent.REFUSAL -> Mood.ANGRY
-            VoiceIntent.DISAPPOINTMENT,VoiceIntent.SIGH,VoiceIntent.BORED -> Mood.SAD
+            VoiceIntent.DISAPPOINTMENT,VoiceIntent.SIGH,VoiceIntent.BORED,VoiceIntent.LOSE,VoiceIntent.LOW_BATTERY -> Mood.SAD
             VoiceIntent.YAWN,VoiceIntent.SNORE,VoiceIntent.SLEEP -> Mood.SLEEPY
-            VoiceIntent.SURPRISE,VoiceIntent.ALARM -> Mood.SURPRISED
-            VoiceIntent.DELIGHT,VoiceIntent.LAUGH,VoiceIntent.GIGGLE,VoiceIntent.REWARD -> Mood.HAPPY
+            VoiceIntent.SURPRISE,VoiceIntent.ALARM,VoiceIntent.PICKUP,VoiceIntent.FEAR,VoiceIntent.PAIN -> Mood.SURPRISED
+            VoiceIntent.DELIGHT,VoiceIntent.LAUGH,VoiceIntent.GIGGLE,VoiceIntent.REWARD,VoiceIntent.WIN,VoiceIntent.PRIDE,VoiceIntent.PUTDOWN -> Mood.HAPPY
             else -> Mood.CURIOUS
         })
         fun shape(eye: EyeParameters, side: Float): EyeParameters = when(intent) {
-            VoiceIntent.GREETING -> eye.copy(scaleY=.8f+.25f*pulse,lowerLidY=.16f,centerY=-pulse)
-            VoiceIntent.CURIOUS -> eye.copy(scaleY=if(side<0) 1.08f else .78f,centerY=side*1.5f*pulse)
+            VoiceIntent.GREETING,VoiceIntent.CONNECT,VoiceIntent.PUTDOWN -> eye.copy(scaleY=.8f+.25f*pulse,lowerLidY=.16f,centerY=-pulse)
+            VoiceIntent.CURIOUS,VoiceIntent.THINK -> eye.copy(scaleY=if(side<0) 1.08f else .78f,centerY=side*1.5f*pulse)
             VoiceIntent.ANTICIPATION -> eye.copy(scaleX=.9f,scaleY=.85f+.2f*progress,upperLidY=.12f*(1-progress))
             VoiceIntent.EFFORT -> eye.copy(scaleY=.7f+.15f*pulse,upperLidY=.12f,upperLidAngle=side*.16f)
-            VoiceIntent.SURPRISE -> eye.copy(scaleY=1.05f+.2f*(1-progress),scaleX=.8f+.15f*progress)
-            VoiceIntent.DELIGHT -> eye.copy(scaleY=.85f+.2f*pulse,lowerLidY=.25f,lowerLidBend=-.3f)
+            VoiceIntent.SURPRISE,VoiceIntent.PICKUP,VoiceIntent.PAIN -> eye.copy(scaleY=1.05f+.2f*(1-progress),scaleX=.8f+.15f*progress)
+            VoiceIntent.DELIGHT,VoiceIntent.WIN,VoiceIntent.PRIDE -> eye.copy(scaleY=.85f+.2f*pulse,lowerLidY=.25f,lowerLidBend=-.3f)
             VoiceIntent.FRUSTRATION -> eye.copy(centerY=pulse,upperLidAngle=side*.3f)
-            VoiceIntent.DISAPPOINTMENT -> eye.copy(centerY=2*progress,scaleY=.9f-.15f*progress)
+            VoiceIntent.DISAPPOINTMENT,VoiceIntent.LOSE,VoiceIntent.GOODBYE,VoiceIntent.LOW_BATTERY -> eye.copy(centerY=2*progress,scaleY=.9f-.15f*progress)
             VoiceIntent.LAUGH,VoiceIntent.GIGGLE -> eye.copy(scaleY=.55f+.35f*pulse,lowerLidY=.3f,centerY=-pulse)
             VoiceIntent.SIGH -> eye.copy(scaleY=.7f-.25f*progress,centerY=progress*2)
             VoiceIntent.YAWN -> eye.copy(scaleY=.25f+.45f*sin(progress*PI).toFloat(),upperLidY=.25f)
-            VoiceIntent.SNORE -> eye.copy(scaleY=.15f+.12f*pulse,upperLidY=.15f)
+            VoiceIntent.SNORE,VoiceIntent.CHARGING -> eye.copy(scaleY=.15f+.12f*pulse,upperLidY=.15f)
             VoiceIntent.SLEEP -> eye.copy(scaleY=.3f-.2f*progress,upperLidY=.1f)
             VoiceIntent.SNACK -> eye.copy(scaleY=.8f+.2f*pulse,lowerLidY=.2f,centerY=pulse)
             VoiceIntent.CHECKUP -> eye.copy(scaleX=.85f+.15f*pulse,centerX=side*pulse)
@@ -82,6 +82,11 @@ internal object ProceduralEyes {
             VoiceIntent.REWARD -> eye.copy(scaleY=.85f+.25f*pulse,lowerLidY=.22f,centerY=-pulse)
             VoiceIntent.ALARM -> eye.copy(scaleX=.8f+.2f*pulse,scaleY=1.1f+.15f*pulse)
             VoiceIntent.CAT -> eye.copy(scaleY=.7f+.2f*pulse,upperLidY=.16f,centerY=side*pulse)
+            VoiceIntent.WAKE -> eye.copy(scaleY=.12f+.9f*progress,upperLidY=.3f*(1-progress))
+            VoiceIntent.FEAR -> eye.copy(scaleX=.75f,scaleY=1.15f,centerX=sin(seconds*55)*.6f)
+            VoiceIntent.DIZZY -> eye.copy(centerX=cos(progress*PI*5).toFloat()*3,centerY=sin(progress*PI*5).toFloat()*3,angle=side*progress*18)
+            VoiceIntent.HICCUP -> eye.copy(scaleY=.6f+.5f*pulse,centerY=-3*pulse)
+            VoiceIntent.SNEEZE -> eye.copy(scaleY=if(progress<.7f) .9f-progress else .08f+.9f*(progress-.7f)/.3f,centerY=if(progress<.7f) -progress else 2f)
             VoiceIntent.DOG -> eye.copy(scaleY=.95f+.2f*pulse,scaleX=.9f,lowerLidY=.1f*pulse)
         }
         return base.copy(left=shape(base.left,-1f),right=shape(base.right,1f),
@@ -105,7 +110,7 @@ internal object ProceduralEyes {
         fun dot(x: Int,y: Int) { if(x in 0..127 && y in 0..31) pixels[y*128+x]=true }
         fun line(x: Int,y: Int,dx: Int,dy: Int,length: Int) { repeat(length) { dot(x+dx*it,y+dy*it) } }
         when(intent) {
-            VoiceIntent.REWARD -> {
+            VoiceIntent.REWARD,VoiceIntent.WIN,VoiceIntent.PRIDE -> {
                 val size=(2+sin(progress*PI)*3).toInt()
                 for((x,y) in listOf(12 to 12,64 to 6,115 to 17)) {
                     line(x-size,y,1,0,size*2+1);line(x,y-size,0,1,size*2+1)
@@ -121,6 +126,13 @@ internal object ProceduralEyes {
                 val x=(8+progress*111).toInt()
                 line(x,2,0,1,4);line(x,26,0,1,4)
                 line(5,2,1,0,5);line(118,29,1,0,5)
+            }
+            VoiceIntent.CHARGING,VoiceIntent.LOW_BATTERY -> {
+                line(50,27,1,0,27);line(50,31,1,0,27)
+                line(50,27,0,1,5);line(76,27,0,1,5);line(77,28,0,1,3)
+                val fill=if(intent==VoiceIntent.CHARGING) (24*progress).toInt() else 3
+                if(intent==VoiceIntent.CHARGING || (seconds*4).toInt()%2==0)
+                    for(y in 28..30) line(52,y,1,0,fill)
             }
             VoiceIntent.SLEEP,VoiceIntent.SNORE -> {
                 val x=104+(progress*6).toInt();val y=9-(progress*5).toInt()

@@ -100,6 +100,7 @@ internal fun SessionHome(session: RobotSession) {
                 Button(enabled = ready && !session.busy, onClick = { session.fistBump() }) { Text("Fist bump · 1 Spark") }
                 Button(enabled = ready && !session.busy, onClick = { session.peekaboo() }) { Text("Peekaboo · 1 Spark") }
                 Button(enabled = ready && !session.busy, onClick = { session.guardDog() }) { Text("Guard dog · 1 Spark") }
+                Button(enabled = ready && !session.busy, onClick = { session.pounceOnMotion() }) { Text("Pounce on motion · 1 Spark") }
                 Button(enabled = ready && !session.busy, onClick = { session.bouncer() }) { Text("Bouncer · 1 Spark") }
                 CubeTrick.entries.forEach { trick ->
                     OutlinedButton(enabled = ready && !session.busy, onClick = { session.cubeTrick(trick) }) { Text(if(trick==CubeTrick.PLACE) "${trick.title} · free" else "${trick.title} · 1 Spark") }

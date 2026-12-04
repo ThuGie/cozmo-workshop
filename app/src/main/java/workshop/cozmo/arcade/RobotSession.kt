@@ -231,9 +231,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 val world = WorldSnapshot(SystemClock.elapsedRealtime(), robot.connected, observedAt,
                     state?.pickedUp == true, state?.unsafe == true, state?.charging == true,
                     state?.onCharger == true, detection?.faces ?: 0, detection?.familiar?.firstOrNull(),
-                    robot.cubeIds.size, (robot.tap?.second ?: 0) / 1_000_000, robot.cubeVision?.poses?.any { now - it.at in 0..499 } == true, emotions.social, emotions.excitement, (detection?.hands?.isNotEmpty() == true || detection?.nearbyMotion != null) && now-lastHandReaction > 8000,
+                    robot.cubeIds.size, (robot.tap?.second ?: 0) / 1_000_000, robot.cubeVision?.poses?.any { now - it.at in 0..499 } == true, emotions.social, emotions.excitement, detection?.hands?.isNotEmpty() == true && now-lastHandReaction > 8000,
                     robot.cubeVision?.visibleMarkers?.any { now-it.at<600 } == true && (robot.cubeVision?.unknownVisible ?: 0)>0 && robot.cubeIds.isNotEmpty(),
-                    state?.let { worldModel.nearest(it,now,robot.cubeIds)!=null } == true, heldCubeId!=null,now-lastSocialAt>60000,pet?.kind?.takeIf { it!=lastPetReacted })
+                    state?.let { worldModel.nearest(it,now,robot.cubeIds)!=null } == true, heldCubeId!=null,now-lastSocialAt>60000,pet?.kind?.takeIf { it!=lastPetReacted },movingCube=robot.cubeMovements.values.any { it.moving && now-it.at in 0..500 && freshCube(it.objectId)!=null },nearbyMotion=detection?.nearbyMotion!=null)
                 if(state!=null && world.fresh) home.observe(state,worldModel,now)
                 val crossingRamp = wakingUp && robot.departureInProgress && robot.telemetryFresh &&
                     state?.pickedUp == false && !state.falling
@@ -397,6 +397,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             robot.telemetry?.onCharger==false && heldCubeId==null) {
             findHome();return
         }
+        if(behavior==Behavior.POUNCE) { pounceOnMotion(false);return }
         if (behavior == Behavior.PLACE_CUBE) { cubeTrick(CubeTrick.PLACE,false);return }
         if (behavior == Behavior.IDENTIFY) { identifyCubes(); return }
         if(behavior==Behavior.PET) { reactToPet();return }
@@ -470,6 +471,13 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         delay(100)
                     }
                 } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
+            }
+            if(behavior==Behavior.MOTION) {
+                robot.detection.takeIf { it.fresh }?.nearbyMotion?.let { seen ->
+                    faceAt(Mood.CURIOUS,(seen.x-.5f)*2,1.05f,700)
+                    robot.setHead(((.5f-seen.y)*.65f+.15f).coerceIn(-.15f,.6f))
+                    trace("Looking toward image motion; no hand identity inferred")
+                }
             }
             if (behavior == Behavior.CUBE && movement) {
                 val cube=robot.cubeVision?.poses.orEmpty().filter { freshCube(it.cubeId)!=null }
@@ -575,9 +583,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     }
     private fun visibleHand(): HandObservation? {
         val observation = robot.detection.takeIf { it.fresh }
-        val current = observation?.hands?.firstOrNull() ?: observation?.nearbyMotion?.let {
-            HandObservation(it.x,it.y,it.span,HandGesture.OTHER,it.at)
-        }
+        val current = observation?.hands?.firstOrNull()
         if(current!=null) lastSeenHand=current
         return lastSeenHand?.takeIf { SystemClock.elapsedRealtime()-it.at<1200 }
     }

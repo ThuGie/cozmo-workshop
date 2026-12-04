@@ -34,3 +34,5 @@ Previous successful APK/CI compilation does not verify physical behavior. This a
 - LLM identity is a system message with a 2048-token context budget; streaming is stopped once the short output limit is reached, with native inference cancellation before conversation deletion. Spontaneous remarks have separate repetition history and do not pollute chat dialogue.
 
 No source audit can close hardware calibration, reliable manipulation, actual speaker listening, locked-screen endurance, stock-app reachability, original timing equivalence or full authored clip coverage. These remain open; the application is not claimed to be 100% equivalent.
+
+Generic motion and hand identity are now separate. The moving-cube pounce implementation is reachable manually and through Freeplay, with a global deadline and actual tap confirmation. Arbitrary ground-object pouncing, built-in original cube marker dictionaries, visual charger reacquisition, complete authored original clip coverage and exact released-app progression/reachability equivalence remain incomplete. These are distinct from implemented features awaiting physical verification.

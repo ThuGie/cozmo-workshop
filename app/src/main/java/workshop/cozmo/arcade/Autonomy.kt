@@ -7,7 +7,7 @@ internal data class WorldSnapshot(
     val pickedUp: Boolean = false, val unsafe: Boolean = false,
     val charging: Boolean = false, val onCharger: Boolean = false,
     val faces: Int = 0, val familiar: String? = null, val cubes: Int = 0,
-    val tapAt: Long = 0, val trackedCube: Boolean = false, val social: Float = 0f, val excitement: Float = 0f, val hand: Boolean = false, val unidentified: Boolean = false, val rememberedCube: Boolean = false, val carryingCube: Boolean = false, val bored: Boolean = false, val pet: PetKind? = null
+    val tapAt: Long = 0, val trackedCube: Boolean = false, val social: Float = 0f, val excitement: Float = 0f, val hand: Boolean = false, val unidentified: Boolean = false, val rememberedCube: Boolean = false, val carryingCube: Boolean = false, val bored: Boolean = false, val pet: PetKind? = null, val movingCube: Boolean=false, val nearbyMotion: Boolean=false
 ) {
     val fresh get() = connected && telemetryAt > 0 && now - telemetryAt in 0..299
     val safe get() = fresh && !unsafe && !pickedUp
@@ -15,7 +15,7 @@ internal data class WorldSnapshot(
 internal data class Needs(val energy: Float = 100f, val play: Float = 100f, val tune: Float = 100f)
 
 internal enum class Behavior(val title: String, val cooldown: Long) {
-    PET("Reacting to a pet", 90000), BORED("Looking for company", 120000), PLACE_CUBE("Putting my cube down", 15000), SEEK_CUBE("Looking for my cube", 10000), STRETCH("Stretching", 30000), HAND("Playing with your hand", 8000), IDENTIFY("Finding my cubes", 30000),
+    MOTION("Noticing movement",12000), POUNCE("Pouncing on a moving cube",30000), PET("Reacting to a pet", 90000), BORED("Looking for company", 120000), PLACE_CUBE("Putting my cube down", 15000), SEEK_CUBE("Looking for my cube", 10000), STRETCH("Stretching", 30000), HAND("Playing with your hand", 8000), IDENTIFY("Finding my cubes", 30000),
     CUBE_PLAY("Playing with a cube", 18_000), SONG("Singing to myself", 150_000),
     GREET("Greeting a face", 60_000), CUBE("Noticing a cube", 35_000),
     LOOK("Looking around", 12_000), EXPLORE("Exploring", 5_000),
@@ -39,10 +39,12 @@ internal class BehaviorPolicy {
         } else {
             if (world.unidentified) candidates += Behavior.IDENTIFY to 65
             if(world.pet!=null) candidates += Behavior.PET to 74
+            if(world.nearbyMotion && !world.movingCube && !world.hand && world.pet==null) candidates += Behavior.MOTION to 31
             if (world.hand) candidates += Behavior.HAND to 110
             if (world.faces > 0) candidates += Behavior.GREET to (70 + (world.social*10).toInt())
             if (world.tapAt > lastTap && world.now - world.tapAt in 0..1000) candidates += Behavior.TAP to 95
             if(world.rememberedCube && !world.trackedCube && movement) candidates += Behavior.SEEK_CUBE to 30
+            if(world.movingCube && world.trackedCube && movement && needs.energy>25 && needs.tune>27) candidates += Behavior.POUNCE to 57
             if (world.trackedCube) candidates += Behavior.CUBE to 35
             if (world.trackedCube && movement && needs.energy > 21 && needs.tune > 27) candidates += Behavior.CUBE_PLAY to (32 + (world.excitement*10).toInt())
             if(world.bored && needs.energy>25) candidates += Behavior.BORED to 26

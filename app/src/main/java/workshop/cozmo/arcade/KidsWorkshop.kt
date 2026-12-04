@@ -106,7 +106,7 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                                     KidGreeting(session,connected) { wakeCozmo() }
                                 }
                             } else {
-                                Image(painterResource(R.drawable.kids_hero),null,Modifier.fillMaxWidth().height(172.dp),contentScale=ContentScale.Fit)
+                                Image(painterResource(R.drawable.kids_hero),null,Modifier.fillMaxWidth().height(128.dp),contentScale=ContentScale.Fit)
                                 KidGreeting(session,connected) { wakeCozmo() }
                             }
                             session.invitation?.let { invitation ->
@@ -120,7 +120,7 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                             }
                             if(session.busy) KidActivity(session)
                             Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                                KidPicture("Play",R.drawable.kids_play,Color(0xFFFFE1D2),Modifier.weight(1f),wide) { page="Play" }
+                                KidPicture("Games",R.drawable.kids_play,Color(0xFFFFE1D2),Modifier.weight(1f),wide) { page="Play" }
                                 KidPicture("Snack",R.drawable.kids_snack,Color(0xFFDCEFE3),Modifier.weight(1f),wide) { page="Snack" }
                             }
                             Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -148,6 +148,7 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                         "Play" -> {
                             KidPageTitle("Let’s play!",R.drawable.kids_play)
                             if(problem.isNotBlank()) Text(problem)
+                            KidFreeplay(session) { wakeCozmo() }
                             if(session.busy) KidActivity(session)
                             OriginalGame.entries.forEach { game ->
                                 val enough=session.robot.cubeIds.size>=game.cubes
@@ -156,7 +157,11 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                                     OriginalGame.QUICK_TAP->"Tap the matching lights."
                                     OriginalGame.KEEPAWAY->"Pull the cube away!"
                                     OriginalGame.MEMORY->"Copy the light pattern."
-                                },R.drawable.kids_play,canPlay && enough && (session.care.sparks>0 || invited),
+                                },when(game) {
+                                    OriginalGame.QUICK_TAP->R.drawable.kids_quick_tap
+                                    OriginalGame.KEEPAWAY->R.drawable.kids_keepaway
+                                    OriginalGame.MEMORY->R.drawable.kids_memory
+                                },canPlay && enough && (session.care.sparks>0 || invited),
                                     if(!enough) "Needs ${game.cubes} ${if(game.cubes==1) "cube" else "cubes"}" else if(session.care.sparks==0 && !invited) "Try Freeplay first" else "Play") { session.startGame(game) }
                             }
                         }
@@ -192,10 +197,10 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                             if(session.busy) KidActivity(session)
                             val paid=canPlay && session.care.sparks>0
                             if(session.care.sparks==0) Text("Let Cozmo play by himself to earn more turns.")
-                            KidChoice("Fist bump","Gently bump his raised lift.",R.drawable.kids_care,paid,"Try it") { session.fistBump() }
-                            KidChoice("Peekaboo","Hide your face. Then pop back!",R.drawable.kids_tricks,paid,"Try it") { session.peekaboo() }
-                            KidChoice("Roll a cube","Give that block a little tumble.",R.drawable.kids_play,paid && session.robot.cubeIds.isNotEmpty(),"Try it") { session.cubeTrick(CubeTrick.ROLL) }
-                            KidChoice("Stack cubes","Two blocks, one tiny builder.",R.drawable.kids_play,paid && session.robot.cubeIds.size>=2,"Try it") { session.cubeTrick(CubeTrick.STACK) }
+                            KidChoice("Fist bump","Gently bump his raised lift.",R.drawable.kids_fist_bump,paid,"Try it") { session.fistBump() }
+                            KidChoice("Peekaboo","Hide your face. Then pop back!",R.drawable.kids_peekaboo,paid,"Try it") { session.peekaboo() }
+                            KidChoice("Roll a cube","Give that block a little tumble.",R.drawable.kids_roll,paid && session.robot.cubeIds.isNotEmpty(),"Try it") { session.cubeTrick(CubeTrick.ROLL) }
+                            KidChoice("Stack cubes","Two blocks, one tiny builder.",R.drawable.kids_stack,paid && session.robot.cubeIds.size>=2,"Try it") { session.cubeTrick(CubeTrick.STACK) }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -213,25 +218,51 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
 @Composable
 private fun KidGreeting(session: RobotSession,connected: Boolean,onConnect: ()->Unit) {
     Text(if(connected) "What shall we do?" else "Hello, little friend!",style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
-    if(!connected) {
-        if(session.active) Text(session.robot.status,style=MaterialTheme.typography.bodyMedium)
-        Button(onClick=onConnect,enabled=!session.robot.connecting,modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {
-            Text(if(session.robot.connecting) "Connecting…" else "Wake up Cozmo",style=MaterialTheme.typography.titleMedium)
-        }
-    } else if(session.wakingUp) {
-        Text("Waking up…",style=MaterialTheme.typography.titleMedium)
-        LinearProgressIndicator(Modifier.fillMaxWidth())
-    } else if(!session.busy) {
-        if(!session.autonomous && session.activity!="Paused") Text(session.activity,style=MaterialTheme.typography.bodyMedium)
-        Button(onClick={
-            if(session.robot.telemetry?.onCharger==true) { session.allowFreeplayMovement(true);session.departCharger() }
-            else if(session.autonomous) session.pause("Freeplay paused") else session.resume()
-        },enabled=session.robot.telemetryFresh && session.robot.telemetry?.unsafe==false,
-            modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {
-            Text(if(session.robot.telemetry?.onCharger==true) "Wake up!" else if(session.autonomous) "Take a break" else "Play by yourself",style=MaterialTheme.typography.titleMedium)
+    KidFreeplay(session,onConnect)
+
+ }
+@Composable
+private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
+    val robot=session.robot
+    val playing=session.autonomous && !session.wakingUp && !session.busy
+    val starting=robot.connecting || session.wakingUp
+    val safe=robot.connected && robot.telemetryFresh && robot.telemetry?.unsafe==false
+    Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                Image(painterResource(R.drawable.kids_freeplay),null,Modifier.size(56.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Freeplay",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                    Text(when {
+                        starting->"Getting ready to explore…"
+                        playing->"Exploring and choosing his own fun."
+                        session.busy->"Finish this activity and explore."
+                        else->"Let Cozmo explore and play by himself."
+                    },style=MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if(!session.autonomous && robot.connected && session.activity!="Paused") Text(session.activity,style=MaterialTheme.typography.bodyMedium)
+            if(robot.connected && !safe) Text(when {
+                !robot.telemetryFresh->"Waiting for Cozmo…"
+                robot.telemetry?.pickedUp==true->"Put Cozmo on the floor first."
+                else->"Give Cozmo a safe, flat space first."
+            },style=MaterialTheme.typography.bodyMedium)
+            Button(onClick={
+                when {
+                    !robot.connected->onConnect()
+                    playing->session.pause("Freeplay paused")
+                    else->{
+                        session.allowFreeplayMovement(true)
+                        if(robot.telemetry?.onCharger==true) session.departCharger() else session.resume(true)
+                    }
+                }
+            },enabled=!starting && (!robot.connected || safe),modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {
+                Text(if(starting) "Waking up…" else if(playing) "Pause Freeplay" else "Start Freeplay",style=MaterialTheme.typography.titleMedium)
+            }
+            if(starting) LinearProgressIndicator(Modifier.fillMaxWidth())
         }
     }
- }
+}
 @Composable
 private fun KidPicture(title: String,image: Int,color: Color,modifier: Modifier,compact: Boolean=false,onClick: ()->Unit) {
     Surface(onClick=onClick,color=color,shape=RoundedCornerShape(16.dp),modifier=modifier) {
@@ -250,7 +281,12 @@ private fun KidPageTitle(title: String,image: Int) {
 }
 @Composable
 private fun KidChoice(title: String,description: String,image: Int,enabled: Boolean,action: String,onClick: ()->Unit) {
-    Surface(onClick=onClick,enabled=enabled,color=MaterialTheme.colorScheme.primaryContainer.copy(alpha=if(enabled) 1f else .45f),shape=RoundedCornerShape(16.dp)) {
+    Surface(onClick=onClick,enabled=enabled,color=(when(image) {
+        R.drawable.kids_quick_tap->Color(0xFFFFEDC1)
+        R.drawable.kids_keepaway,R.drawable.kids_roll->Color(0xFFFFE1D2)
+        R.drawable.kids_memory,R.drawable.kids_peekaboo->Color(0xFFE4E5F6)
+        else->MaterialTheme.colorScheme.primaryContainer
+    }).copy(alpha=if(enabled) 1f else .6f),shape=RoundedCornerShape(16.dp)) {
         Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             Image(painterResource(image),null,Modifier.size(76.dp),contentScale=ContentScale.Fit)
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {

@@ -64,28 +64,21 @@ internal class StockMarkers(context: Context) {
         val cutoff=threshold(normalized)
         val count=normalized.count { (it.toInt() and 255)>cutoff }
         if(count !in 35..989) return null
-        val fingerprint=fingerprint(normalized,cutoff)
         var winner: Template?=null
         var best=0.0
         var runnerUp=0.0
         for(family in families) {
-            val nearest=arrayOfNulls<Template>(3)
-            val distances=IntArray(3) { Int.MAX_VALUE }
-            for(template in family) {
-                var distance=0
-                for(i in 0..3) distance+=java.lang.Long.bitCount(template.bits[i] xor fingerprint[i])
-                for(slot in 0..2) if(distance<distances[slot]) {
-                    for(next in 2 downTo slot+1) { nearest[next]=nearest[next-1];distances[next]=distances[next-1] }
-                    nearest[slot]=template;distances[slot]=distance;break
-                }
-            }
-            if(distances[0]>55) continue
             var familyBest=0.0
             var familyWinner: Template?=null
-            for(template in nearest) {
-                if(template==null) continue
+            // Match all native orientations. A binary shortlist can discard the
+            // correct grayscale descriptor under uneven lighting.
+            for(template in family) {
                 var errors=0
-                for(i in normalized.indices) errors+=kotlin.math.abs((normalized[i].toInt() and 255)-(template.pixels[i].toInt() and 255))
+                val limit=((1-familyBest)*1024*255).toInt()
+                for(i in normalized.indices) {
+                    errors+=kotlin.math.abs((normalized[i].toInt() and 255)-(template.pixels[i].toInt() and 255))
+                    if(errors>limit) break
+                }
                 val similarity=1-errors/(1024.0*255)
                 if(similarity>familyBest) { familyBest=similarity;familyWinner=template }
             }
@@ -93,7 +86,10 @@ internal class StockMarkers(context: Context) {
             else if(familyBest>runnerUp) runnerUp=familyBest
         }
         val selected=winner ?: return null
-        if(best<.87 || best-runnerUp<.055) return null
+        // DetectFiducialMarkers passes 50 as the maximum mean absolute error
+        // to VisionMarker::Extract (3.6.6 ARM64 0x10b3468).
+        // Identity separation is an additional Workshop safety gate.
+        if((1-best)*255>=50 || best-runnerUp<.055) return null
         return StockMarkerMatch(selected.type,selected.turn,best)
     }
 }

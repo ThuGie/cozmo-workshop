@@ -484,6 +484,9 @@ internal class LiveRobot(
         var radioRetryFrames = 0
         var cameraRequestAt=0L
         var cameraAttempts=0
+        var exposureAt=0L
+        var exposureMs=16
+        var cameraGain=1f
         val start = now()
         val waiting = mutableMapOf<Int, WirePacket>()
         val devices = mutableMapOf<Int, Long>()
@@ -604,6 +607,26 @@ internal class LiveRobot(
                     if(lastCameraDecodeMs>100) android.util.Log.w("CozmoTransport","Camera decoding held socket loop for $lastCameraDecodeMs ms")
                     cameraDecoderStatus=camera.status
                     decoded?.let {
+                    // Host-side metering: firmware auto-exposure left real cube
+                    // frames severely underexposed. Keep protocol/control here.
+                    if(now()-exposureAt>=750) {
+                        val levels=ArrayList<Int>(192)
+                        for(y in 0 until 12) for(x in 0 until 16) {
+                            val pixel=it.getPixel((x*it.width/16).coerceAtMost(it.width-1),(y*it.height/12).coerceAtMost(it.height-1))
+                            levels.add((77*((pixel shr 16) and 255)+150*((pixel shr 8) and 255)+29*(pixel and 255)) shr 8)
+                        }
+                        levels.sort()
+                        val median=levels[levels.size/2]
+                        if(exposureAt==0L || median !in 95..135) {
+                            val factor=(115.0/median.coerceAtLeast(1)).coerceIn(1.0/1.8,1.8)
+                            val product=(exposureMs*cameraGain*factor).coerceIn(.1,67.0*3.984375)
+                            exposureMs=kotlin.math.ceil(product.coerceAtMost(32.0)).toInt().coerceIn(1,67)
+                            cameraGain=(product/exposureMs).toFloat().coerceIn(.1f,3.984375f)
+                            if(product>32*3.984375) exposureMs=kotlin.math.ceil(product/cameraGain).toInt().coerceIn(1,67)
+                            offer(0x57,java.nio.ByteBuffer.allocate(7).order(java.nio.ByteOrder.LITTLE_ENDIAN).putFloat(cameraGain).putShort(exposureMs.toShort()).put(0.toByte()).array())
+                        }
+                        exposureAt=now()
+                    }
                     image=it
                     cameraClock=camera.lastFrameTimestamp
                     val observer=runCatching { cameraPoses.at(cameraClock) ?: cameraPoses.stationary(camera.frameArrivedAt,now()) }.getOrNull()

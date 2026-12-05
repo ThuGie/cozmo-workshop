@@ -21,8 +21,14 @@ internal object MarkerGeometry {
         val found = mutableListOf<MarkerPanel>()
         try {
             Utils.bitmapToMat(bitmap, rgba); Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY)
-            Imgproc.adaptiveThreshold(gray, binary, 255.0, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C, Imgproc.THRESH_BINARY_INV, 15, 5.0)
-            Imgproc.findContours(binary, contours, hierarchy, Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE)
+            // Small windows split a nearby cube's thick border into strips.
+            // Collect both scales before ranking so texture cannot exhaust the cap.
+            for(window in listOf(15,31,61)) {
+                val scaleContours=mutableListOf<MatOfPoint>()
+                Imgproc.adaptiveThreshold(gray, binary, 255.0, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C, Imgproc.THRESH_BINARY_INV, window, 3.0)
+                Imgproc.findContours(binary, scaleContours, hierarchy, Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE)
+                contours.addAll(scaleContours)
+            }
             for (c in contours.sortedByDescending { Imgproc.contourArea(it) }) {
                 // Limit accepted quads, not the first fifty raw contours: carpet
                 // and furniture edges must not crowd small cube faces out.
@@ -41,6 +47,7 @@ internal object MarkerGeometry {
                     val tr = pts.maxBy { it.x-it.y }; val bl = pts.minBy { it.x-it.y }
                     val ordered = listOf(tl,tr,br,bl)
                     if (ordered.distinct().size != 4) continue
+                    if(found.any { panel -> panel.corners.zip(ordered).all { (a,b) -> hypot(a.x-b.x,a.y-b.y)<2.0 } }) continue
                     val edges = (0..3).map { i -> hypot(ordered[i].x-ordered[(i+1)%4].x, ordered[i].y-ordered[(i+1)%4].y) }
                     if (edges.min() / edges.max() < 0.45) continue
                     val src = MatOfPoint2f(*ordered.toTypedArray())

@@ -28,3 +28,13 @@ The physical trace also exposed a false motion-completion failure: target head -
 ## Still not established
 
 Corrected close/distant cube recognition and pose accuracy; meaningful forward exploration and obstacle accuracy; manipulation and game rounds; visual docking; all original reachable activities; complete authored audio/facial choreography; reward/progression rules; speaker listening; and 30-minute Freeplay/locked-screen acceptance remain unresolved. The original host exposure/CLAHE, edge extraction, possible-marker approach and fine tracking paths are present in the native reference and are not yet equivalent in Workshop. A successful build or an in-place scan does not close these gaps. No new tests or simulations were added.
+
+## 0.3.15: captured-frame extraction and exposure correction
+
+Hardware capture `native-live-camera.jpg` contained a close cube but the previous 15-pixel adaptive window split its border into strips. Analysis of that real image found an outer quad with a 31-pixel window. Extraction now combines 15/31/61-pixel windows, deduplicates equivalent quads, and retains bounded candidate processing. These windows are Workshop choices, not verified original parameters.
+
+The original ARM64 `DetectFiducialMarkers` instruction at 0x10b3468 passes 50 to `VisionMarker::Extract`: the maximum mean absolute grayscale error. Matching now uses that cutoff rather than Workshop's previous 33.15 cutoff, compares every template orientation instead of a binary shortlist, and retains the additional identity separation gate and stable-frame pose requirement. The captured frame's closest offline match was approximately 50.19, so the threshold correction alone does not establish recognition.
+
+Host exposure metering now targets median 115 with changes bounded to a factor of 1.8, following reference vision configuration. Exposure/gain remain within 1–67 ms and 0.1–3.984375 respectively; the controller prefers exposure up to 32 ms before increasing gain to limit motion blur. The deadband, sampling grid, cadence and blur preference are deliberate Workshop choices. Protocol 0x57 stays inside transport. A real stationary command at gain 3 / exposure 32 improved the captured image earlier; the new adaptive loop has not yet been physically accepted.
+
+No synthetic session or new tests were added. Compile success does not establish cube localization, manipulation, exploration or original-app parity.

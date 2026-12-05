@@ -41,32 +41,54 @@ internal object CubeAssociation {
 }
 internal suspend fun RobotSession.associateVisibleCubes(): Int {
     val vision=robot.cubeVision ?: return 0
-    check(headTo(-0.1f)) { "Couldn't look toward the cubes" }
-    delay(450)
-    var learned=0
-    for((index,id) in robot.cubeIds.withIndex()) {
-        val type=robot.cubeType(id) ?: continue
-        robot.cubeIds.indices.forEach { robot.lightCube(it,0) }
-        delay(300)
-        val dark=robot.image ?: continue
-        val candidates=vision.visibleMarkers.filter { SystemClock.elapsedRealtime()-it.at<700 }
-        if(candidates.isEmpty()) break
-        robot.lightCube(index,0xffffff);delay(400)
-        val lit=robot.image ?: continue
-        val first=CubeAssociation.identify(dark,lit,candidates)
-        robot.lightCube(index,0)
-        if(first==null) continue
-        // A second pulse must brighten the same place before identity is trusted.
-        delay(300)
-        val secondDark=robot.image ?: continue
-        robot.lightCube(index,0xffffff);delay(400)
-        val secondLit=robot.image ?: continue
-        val second=CubeAssociation.identify(secondDark,secondLit,vision.visibleMarkers)
-        robot.lightCube(index,0)
-        if(second!=null && hypot(first.centerX-second.centerX,first.centerY-second.centerY)<15 && vision.learnFromPulse(first,type)) learned++
+    val token=actionEpoch;val owner=actionOwner
+    fun safe() {
+        check(owns(token,owner) && robot.telemetryFresh && robot.telemetry?.blocked==false) { "Cube identification interrupted" }
     }
+    suspend fun frameAfter(after: Long): Bitmap {
+        check(waitUntil(1400) { robot.cameraFresh && robot.cameraImageAt>after }) { "Waiting for a new cube camera view" }
+        safe()
+        return robot.image ?: error("Cube camera unavailable")
+    }
+    check(headTo(-.1f)) { "Couldn't look toward the cubes" }
+    robot.stop();delay(300)
+    var learned=0
+    try {
+        for((index,id) in robot.cubeIds.withIndex()) {
+            safe()
+            val type=robot.cubeType(id) ?: continue
+            robot.cubeIds.indices.forEach { robot.lightCube(it,0) }
+            delay(220)
+            val dark=frameAfter(SystemClock.elapsedRealtime())
+            val candidates=vision.visibleMarkers.filter { SystemClock.elapsedRealtime()-it.at in 0..650 }
+            if(candidates.isEmpty()) break
+            val head=robot.telemetry?.headAngle ?: continue
+            val litAt=SystemClock.elapsedRealtime()
+            robot.lightCube(index,0xffffff);delay(260)
+            val lit=frameAfter(litAt+100)
+            safe()
+            if(abs((robot.telemetry?.headAngle ?: head)-head)>.025f) continue
+            val first=CubeAssociation.identify(dark,lit,candidates)
+            robot.lightCube(index,0)
+            if(first==null) continue
+            delay(220)
+            val secondDark=frameAfter(SystemClock.elapsedRealtime())
+            val secondAt=SystemClock.elapsedRealtime()
+            robot.lightCube(index,0xffffff);delay(260)
+            val secondLit=frameAfter(secondAt+100)
+            val second=CubeAssociation.identify(secondDark,secondLit,vision.visibleMarkers)
+            robot.lightCube(index,0)
+            if(second!=null) {
+                val tolerance=max(3.0,(first.corners.maxOf { it.x }-first.corners.minOf { it.x })*.15)
+                val differences=first.pixels.indices.count { first.pixels[it]!=second.pixels[it] }
+                if(hypot(first.centerX-second.centerX,first.centerY-second.centerY)<=tolerance &&
+                    differences<=100 && vision.learnFromPulse(first,type)) learned++
+            }
+        }
+    } finally { if(owns(token,owner)) robot.cubeIds.indices.forEach { robot.lightCube(it,0) } }
     return learned
 }
+
 internal fun RobotSession.identifyCubes() = runActivity("Recognizing my cubes") {
     val learned=associateVisibleCubes()
     describeActivity(if(learned>0) "Recognized $learned cube(s)" else "Looking for a clear view of my cubes")

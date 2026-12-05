@@ -20,149 +20,210 @@ import kotlinx.coroutines.CancellationException
 
 internal enum class PetKind { CAT,DOG }
 internal data class PetObservation(val kind: PetKind,val confidence: Float,val at: Long)
-internal data class Detection(val faces: Int = 0, val markers: Set<Int> = emptySet(), val tower: List<Int> = emptyList(), val familiar: List<String> = emptyList(), val measuredAt: Long = 0L, val tracks: List<FaceTrack> = emptyList(), val abruptChange: Boolean = false, val hands: List<HandObservation> = emptyList(), val nearbyMotion: MotionObservation? = null, val obstacles: List<VisualObstacle> = emptyList()) {
-    val fresh get() = SystemClock.elapsedRealtime() - measuredAt <= 650
+internal data class Detection(val faces: Int=0,val markers: Set<Int> = emptySet(),val tower: List<Int> = emptyList(),
+    val familiar: List<String> = emptyList(),val measuredAt: Long=0L,val tracks: List<FaceTrack> = emptyList(),
+    val abruptChange: Boolean=false,val hands: List<HandObservation> = emptyList(),
+    val nearbyMotion: MotionObservation?=null,val obstacles: List<VisualObstacle> = emptyList(),
+    val navigationReady: Boolean=false,val facesFresh: Boolean=false,val handsFresh: Boolean=false,
+    val ground: List<GroundRegion> = emptyList()) {
+    val fresh get()=measuredAt>0 && SystemClock.elapsedRealtime()-measuredAt in 0..650
 }
 
-internal class FastVision(private val scope: CoroutineScope, context: Context?) {
-    private val hands = context?.let(::HandVision)
-    val handStatus get() = hands?.status ?: "No hand detector"
-    val cubes = context?.let(::CubeVision)
-    @Volatile var cameraMoving = false
-    @Volatile var headAngle = 0f
-    private var lastHeadAngle = 0f
-    @Volatile var calibration: CameraCalibration? = null
-    @Volatile var idsByType: Map<Int, Int> = emptyMap()
-    val people = context?.let(::FamiliarFaces)
-    private val labeler = context?.let { lazy { ImageLabeling.getClient(
-        ImageLabelerOptions.Builder().setConfidenceThreshold(0.65f).build()) } }
-    private var labelTime = 0L
-    private var labelledAt = 0L
-    private var previousLabels = emptySet<String>()
-    private var groundedLabels = emptyList<String>()
-    val freshLabels get() = groundedLabels.takeIf { SystemClock.elapsedRealtime()-labelledAt in 0..2500 }.orEmpty()
-    private var petCandidate: PetObservation?=null
-    private var confirmedPet by mutableStateOf<PetObservation?>(null)
-    val pet get()=confirmedPet?.takeIf { SystemClock.elapsedRealtime()-it.at in 0..2500 }
-    @Volatile private var labelling = false
-    var labels by mutableStateOf<List<String>>(emptyList())
-        private set
-    private var worker: Job? = null
-    private var last = 0L
-    var status by mutableStateOf("Waiting for camera"); private set
+/** Independent bounded workers: slow neural inference never holds navigation data. */
+internal class FastVision(private val scope: CoroutineScope,context: Context?) {
+    private val stock=context?.let(::StockMarkers)
+    private val hands=context?.let(::HandVision)
+    val handStatus get()=hands?.status ?: "No hand detector"
+    val cubes=context?.let(::CubeVision)
+    val charger=context?.let(::ChargerVision)
+    val people=context?.let(::FamiliarFaces)
+    @Volatile var cameraMoving=false
+    @Volatile var headAngle=0f
+    @Volatile var calibration: CameraCalibration?=null
+    @Volatile var idsByType: Map<Int,Int> = emptyMap()
+    private val motion=MotionMonitor()
+    private val progress=VisualProgress()
+    private val obstacles=ObstacleVision()
+    val odometryDisagreementAt get()=progress.disagreementAt
+    private val lock=Any()
     @Volatile private var generation=0L
     @Volatile private var closed=false
-    private val motion = MotionMonitor()
-    private val obstacles=ObstacleVision()
-    var result by mutableStateOf(Detection())
-        private set
+    private var geometryJob: Job?=null
+    private var handJob: Job?=null
+    private var faceJob: Job?=null
+    private var geometryAt=0L
+    private var handStarted=0L
+    private var faceStarted=0L
+    private var lastHead=0f
+    private var fast=Detection()
+    private data class Faces(val count: Int=0,val tracks: List<FaceTrack> = emptyList(),val names: List<String> = emptyList(),val at: Long=0)
+    private var faceBatch=Faces()
+    private var handBatch=emptyList<HandObservation>()
+    private var handAt=0L
+    private var courseMarkers=emptySet<Int>()
+    private var courseTower=emptyList<Int>()
+    private var courseAt=0L
+    private var geometryStatus="Waiting for camera"
+    private val labeler=context?.let { lazy { ImageLabeling.getClient(ImageLabelerOptions.Builder().setConfidenceThreshold(.65f).build()) } }
+    private var labelTime=0L
+    @Volatile private var labelling=false
+    private var labelledAt=0L
+    private var previousLabels=emptySet<String>()
+    private var groundedLabels=emptyList<String>()
+    private var petCandidate: PetObservation?=null
+    private var confirmedPet: PetObservation?=null
+    val freshLabels get()=synchronized(lock) { groundedLabels.takeIf { SystemClock.elapsedRealtime()-labelledAt in 0..2500 }.orEmpty() }
+    val pet get()=synchronized(lock) { confirmedPet?.takeIf { SystemClock.elapsedRealtime()-it.at in 0..2500 } }
+    var labels by mutableStateOf<List<String>>(emptyList());private set
+    var status by mutableStateOf("Waiting for camera");private set
+    var result by mutableStateOf(Detection());private set
 
-    fun offer(bitmap: Bitmap, observer: CameraRobotPose? = null) {
-        val time = SystemClock.elapsedRealtime()
-        if (closed || worker?.isCompleted == false || time - last < 180) return
-        last = time
+    private fun publish() {
+        // Called with lock held. Preserve acquisition times, never completion times.
+        val now=SystemClock.elapsedRealtime()
+        val faceFresh=faceBatch.at>0 && now-faceBatch.at in 0..1000
+        val handFresh=hands?.available==true && handAt>0 && now-handAt in 0..650
+        result=fast.copy(faces=if(faceFresh) faceBatch.count else 0,
+            tracks=if(faceFresh) faceBatch.tracks else emptyList(),familiar=if(faceFresh) faceBatch.names else emptyList(),
+            hands=if(handFresh) handBatch else emptyList(),facesFresh=faceFresh,handsFresh=handFresh,
+            markers=if(now-courseAt in 0..1000) courseMarkers else emptySet(),
+            tower=if(now-courseAt in 0..1000) courseTower else emptyList())
+        status=geometryStatus
+    }
+    fun offer(bitmap: Bitmap,observer: CameraRobotPose?=null,capturedAt: Long=SystemClock.elapsedRealtime()) {
+        if(closed) return
+        val received=SystemClock.elapsedRealtime()
+        val at=capturedAt
+        if(received-at !in 0..650) return
         val token=generation
-        worker = scope.launch {
-            try {
-            val stationary = !cameraMoving && kotlin.math.abs(headAngle-lastHeadAngle)<0.025f
-            lastHeadAngle = headAngle
-            motion.offer(bitmap,stationary,time)
-            val handObservations = hands?.scan(bitmap,time).orEmpty()
-            if(token!=generation || closed) return@launch
-            cubes?.scan(bitmap, calibration, idsByType,time,observer)
-            val observedObstacles=obstacles.scan(bitmap,calibration,observer,time)
-            val width = bitmap.width
-            val height = bitmap.height
-            val pixels = IntArray(width * height)
-            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-            val source = RGBLuminanceSource(width, height, pixels)
-            val readers = com.google.zxing.multi.qrcode.QRCodeMultiReader()
-            val found = runCatching { readers.decodeMultiple(BinaryBitmap(HybridBinarizer(source))) }.getOrNull()
-            val positioned = found.orEmpty().mapNotNull { match ->
-                val id = if (match.text.startsWith("COZMO:")) match.text.substringAfter(':').toIntOrNull() else null
-                if (id == null || id !in 0..6 || match.resultPoints.isNullOrEmpty()) null
-                else id to match.resultPoints.map { it.y }.average()
-            }
-            val markers = positioned.map { it.first }.toSet()
-            val tower = positioned.filter { it.first in 1..3 }.sortedByDescending { it.second }.map { it.first - 1 }
-            val recognized = if (people?.needed == true) people.scan(bitmap) else null
-            var tracks = recognized?.tracks.orEmpty()
-            val faces = recognized?.count ?: runCatching {
-                val faceWidth = 160
-                val faceHeight = 120
-                val scaled = Bitmap.createScaledBitmap(bitmap, faceWidth, faceHeight, true)
-                val frame = scaled.copy(Bitmap.Config.RGB_565, false)
-                val detected = arrayOfNulls<FaceDetector.Face>(4)
-                val count = FaceDetector(faceWidth, faceHeight, 4).findFaces(frame, detected)
-                tracks = detected.filterNotNull().map { face ->
-                    val middle = android.graphics.PointF(); face.getMidPoint(middle)
-                    FaceTrack(middle.x / faceWidth, middle.y / faceHeight, face.eyesDistance() * 2 / faceWidth)
-                }
-                frame.recycle()
-                if (scaled !== bitmap) scaled.recycle()
-                count
-            }.getOrDefault(0)
-            if(token!=generation || closed) return@launch
-            status="Vision ready"
-            result = Detection(faces, markers, tower, recognized?.names.orEmpty(), time, tracks, motion.abruptChange, handObservations, motion.nearby,observedObstacles)
-            if (labeler != null && !labelling && time - labelTime >= 1300) {
-                labelTime = time
-                labelling = true
-                runCatching {
-                    labeler.value.process(InputImage.fromBitmap(bitmap, 0))
-                        .addOnSuccessListener { predictions ->
-                            if(!closed && token==generation && time==labelTime) {
-                                labels=predictions.take(3).map { it.text }
-                                val confident=predictions.filter { it.confidence>=.8f }.map { it.text }.toSet()
-                                groundedLabels=confident.intersect(previousLabels).take(3)
-                                previousLabels=confident
-                                labelledAt=time
-                                val label=predictions.firstOrNull { it.confidence>=.8f && it.text.lowercase() in setOf("cat","dog") }
-                                val current=label?.let { PetObservation(if(it.text.equals("cat",true)) PetKind.CAT else PetKind.DOG,it.confidence,time) }
-                                val before=petCandidate
-                                if(current!=null && before!=null && before.kind==current.kind && current.at-before.at in 500..3500)
-                                    confirmedPet=current.copy(confidence=minOf(current.confidence,before.confidence))
-                                petCandidate=current
+        val moving=cameraMoving
+        val head=headAngle
+        val intrinsics=calibration
+        val identities=idsByType.toMap()
+        if(geometryJob?.isCompleted!=false && received-geometryAt>=80) {
+            geometryAt=received
+            geometryJob=scope.launch {
+                try {
+                    val stationary=!moving && kotlin.math.abs(head-lastHead)<.025f
+                    lastHead=head
+                    motion.offer(bitmap,stationary,at)
+                    progress.offer(bitmap,observer,moving,at)
+                    val panels=runCatching { MarkerGeometry.candidates(bitmap).map { it.copy(match=stock?.match(it.probes)) } }
+                    val cubeResult=panels.mapCatching { cubes?.scan(bitmap,intrinsics,identities,at,observer,it) }
+                    if(cubeResult.isFailure) cubes?.invalidate()
+                    val obstacleResult=runCatching { obstacles.scan(bitmap,intrinsics,observer,at) }
+                    panels.mapCatching { charger?.scan(bitmap,intrinsics,observer,at,it) }.onFailure { charger?.clear() }
+                    cubes?.excludeCharger(charger?.observation,bitmap.width,bitmap.height)
+                    synchronized(lock) {
+                        if(token==generation && !closed) {
+                            val usable=obstacleResult.isSuccess && obstacles.available
+                            fast=Detection(measuredAt=at,abruptChange=motion.abruptChange,nearbyMotion=motion.nearby,
+                                obstacles=obstacleResult.getOrDefault(emptyList()),navigationReady=usable,ground=obstacles.ground)
+                            geometryStatus=when {
+                                obstacleResult.isFailure->"Obstacle vision failed: ${obstacleResult.exceptionOrNull()?.javaClass?.simpleName}"
+                                !usable->"Camera live · waiting for navigation calibration"
+                                cubeResult.isFailure->"Navigation ready · cube vision failed: ${cubeResult.exceptionOrNull()?.javaClass?.simpleName}"
+                                else->"Vision ready"
                             }
+                            publish()
                         }
-                        .addOnCompleteListener { labelling = false }
-                }.onFailure { labelling = false }
+                    }
+                } catch(cancelled: CancellationException) { throw cancelled }
+                catch(failure: Exception) { geometryFailure(token,failure.javaClass.simpleName) }
+                catch(failure: LinkageError) { geometryFailure(token,failure.javaClass.simpleName) }
             }
-            } catch(cancelled: CancellationException) {
-                throw cancelled
-            } catch(failure: Exception) {
-                if(token==generation && !closed) {
-                    result=Detection();cubes?.invalidate();obstacles.invalidate()
-                    status="Vision frame failed: ${failure.javaClass.simpleName}"
-                }
-            } catch(failure: LinkageError) {
-                if(token==generation && !closed) {
-                    result=Detection();cubes?.invalidate();obstacles.invalidate()
-                    status="Vision library unavailable: ${failure.javaClass.simpleName}"
+        }
+        if(handJob?.isCompleted!=false && received-handStarted>=150) {
+            handStarted=received
+            handJob=scope.launch {
+                val found=hands?.scan(bitmap,at).orEmpty()
+                synchronized(lock) {
+                    if(token==generation && !closed) { handBatch=found;handAt=at;publish() }
                 }
             }
         }
+        if(faceJob?.isCompleted!=false && received-faceStarted>=300) {
+            faceStarted=received
+            faceJob=scope.launch {
+                try {
+                    val recognized=if(people?.needed==true) people.scan(bitmap) else null
+                    val faces=recognized?.let { Faces(it.count,it.tracks,it.names,at) } ?: scanFaces(bitmap,at)
+                    val pixels=IntArray(bitmap.width*bitmap.height)
+                    bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
+                    val decoded=runCatching { com.google.zxing.multi.qrcode.QRCodeMultiReader().decodeMultiple(
+                        BinaryBitmap(HybridBinarizer(RGBLuminanceSource(bitmap.width,bitmap.height,pixels)))) }.getOrNull()
+                    val positioned=decoded.orEmpty().mapNotNull { item ->
+                        val id=if(item.text.startsWith("COZMO:")) item.text.substringAfter(':').toIntOrNull() else null
+                        if(id==null || id !in 0..6 || item.resultPoints.isNullOrEmpty()) null else id to item.resultPoints.map { it.y }.average()
+                    }
+                    synchronized(lock) {
+                        if(token==generation && !closed) {
+                            faceBatch=faces;courseMarkers=positioned.map { it.first }.toSet()
+                            courseTower=positioned.filter { it.first in 1..3 }.sortedByDescending { it.second }.map { it.first-1 }
+                            courseAt=at;publish()
+                        }
+                    }
+                    label(bitmap,at,token)
+                } catch(cancelled: CancellationException) { throw cancelled }
+                catch(failure: Exception) { android.util.Log.w("CozmoVision","Face processing failed",failure) }
+                catch(failure: LinkageError) { android.util.Log.w("CozmoVision","Face library unavailable",failure) }
+            }
+        }
     }
-
+    private fun scanFaces(bitmap: Bitmap,at: Long): Faces {
+        val scaled=Bitmap.createScaledBitmap(bitmap,160,120,true)
+        val frame=scaled.copy(Bitmap.Config.RGB_565,false)
+        return try {
+            val faces=arrayOfNulls<FaceDetector.Face>(4)
+            val count=FaceDetector(160,120,4).findFaces(frame,faces)
+            Faces(count,faces.filterNotNull().map { face ->
+                val center=android.graphics.PointF();face.getMidPoint(center)
+                FaceTrack(center.x/160,center.y/120,face.eyesDistance()*2/160)
+            },emptyList(),at)
+        } finally { frame.recycle();if(scaled!==bitmap) scaled.recycle() }
+    }
+    private fun geometryFailure(token: Long,reason: String) = synchronized(lock) {
+        if(token==generation && !closed) {
+            fast=Detection();cubes?.invalidate();charger?.clear();obstacles.invalidate()
+            geometryStatus="Navigation vision unavailable: $reason";publish()
+        }
+    }
+    private fun label(bitmap: Bitmap,at: Long,token: Long) {
+        if(labeler==null || labelling || at-labelTime<1300 || token!=generation || closed) return
+        labelTime=at;labelling=true
+        runCatching {
+            labeler.value.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { predictions ->
+                synchronized(lock) {
+                    if(!closed && token==generation) {
+                        labels=predictions.take(3).map { it.text }
+                        val confident=predictions.filter { it.confidence>=.8f }.map { it.text }.toSet()
+                        groundedLabels=confident.intersect(previousLabels).take(3);previousLabels=confident;labelledAt=at
+                        val label=predictions.firstOrNull { it.confidence>=.8f && it.text.lowercase() in setOf("cat","dog") }
+                        val current=label?.let { PetObservation(if(it.text.equals("cat",true)) PetKind.CAT else PetKind.DOG,it.confidence,at) }
+                        val before=petCandidate
+                        if(current!=null && before!=null && current.kind==before.kind && at-before.at in 500..3500)
+                            confirmedPet=current.copy(confidence=minOf(current.confidence,before.confidence))
+                        petCandidate=current
+                    }
+                }
+            }.addOnCompleteListener { labelling=false }
+        }.onFailure { labelling=false }
+    }
+    fun clear() {
+        generation++
+        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel()
+        motion.invalidate();progress.invalidate();obstacles.invalidate();cubes?.invalidate();charger?.clear();people?.clearFrame()
+        synchronized(lock) {
+            fast=Detection();faceBatch=Faces();handBatch=emptyList();handAt=0;courseMarkers=emptySet();courseTower=emptyList()
+            previousLabels=emptySet();groundedLabels=emptyList();labelledAt=0;labelTime=0
+            labels=emptyList();petCandidate=null;confirmedPet=null;geometryStatus="Waiting for camera";publish()
+        }
+    }
     fun close() {
         closed=true;generation++
-        val pending=worker
-        pending?.cancel()
-        fun release() { obstacles.close();hands?.close();if(labeler?.isInitialized()==true) labeler.value.close() }
-        if(pending?.isCompleted==false) pending.invokeOnCompletion { release() } else release()
-    }
-
-    fun clear() {
-        motion.invalidate()
-        obstacles.invalidate()
-        generation++
-        worker?.cancel()
-        labelTime = 0L
-        previousLabels=emptySet();groundedLabels=emptyList();labelledAt=0L
-        labels = emptyList();petCandidate=null;confirmedPet=null
-        people?.clearFrame()
-        cubes?.invalidate()
-        result = Detection()
-        status="Waiting for camera"
+        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel()
+        fun after(job: Job?,release: ()->Unit) { if(job?.isCompleted==false) job.invokeOnCompletion { release() } else release() }
+        after(geometryJob,obstacles::close);after(handJob) { hands?.close() }
+        if(labeler?.isInitialized()==true) labeler.value.close()
     }
 }

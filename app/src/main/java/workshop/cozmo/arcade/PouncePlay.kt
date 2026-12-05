@@ -27,7 +27,7 @@ internal fun RobotSession.pounceOnMotion(sparked: Boolean=true) = runActivity("P
                 movement!=null && movement.moving && movement.at>lastMotion &&
                     point!=null && point.height in 8.0..38.0 && point.forward in 70.0..300.0 && abs(point.right)<110
             }
-            target!=null && robot.detection.takeIf { it.fresh }?.hands?.isEmpty()==true
+            target!=null && robot.detection.takeIf { it.fresh && it.handsFresh }?.hands?.isEmpty()==true
         }) { "No moving cube was observed within reach" }
         val id=target ?: error("Moving cube lost")
         val index=robot.cubeIds.indexOf(id)
@@ -36,7 +36,7 @@ internal fun RobotSession.pounceOnMotion(sparked: Boolean=true) = runActivity("P
         describeActivity("Watching the moving cube")
         vocal(VoiceIntent.ANTICIPATION,Mood.CURIOUS,interrupt=false)
         approachCube(id,85.0)
-        check(robot.detection.takeIf { it.fresh }?.hands?.isEmpty()==true) { "Pounce paused while a hand is near the cube" }
+        check(robot.detection.takeIf { it.fresh && it.handsFresh }?.hands?.isEmpty()==true) { "Pounce paused while a hand is near the cube" }
         val origin=robot.telemetry ?: error("Robot state lost")
         val tap=SystemClock.elapsedRealtimeNanos()
         val started=SystemClock.elapsedRealtime()
@@ -47,7 +47,7 @@ internal fun RobotSession.pounceOnMotion(sparked: Boolean=true) = runActivity("P
             while(SystemClock.elapsedRealtime()-started<900) {
                 if(!owns(token,ControlOwner.ACTIVITY)) throw CancellationException("Control changed")
                 check(robot.telemetryFresh && robot.telemetry?.blocked==false) { "Pounce interrupted" }
-                check(robot.detection.fresh && robot.detection.hands.isEmpty()) { "Pounce view changed" }
+                check(robot.detection.fresh && robot.detection.handsFresh && robot.detection.hands.isEmpty()) { "Pounce view changed" }
                 if(robot.firstTapAfter(tap,setOf(index))!=null) { hit=true;break }
                 val point=freshCube(id)?.robotPoint(center=true) ?: break
                 if(point.forward>130 || abs(point.right)>35) break

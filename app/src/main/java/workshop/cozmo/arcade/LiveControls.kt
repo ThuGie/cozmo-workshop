@@ -55,7 +55,7 @@ internal fun CameraPanel(robot: LiveRobot) {
     if (robot.groundedSceneLabels.isNotEmpty()) Text("Scene: " + robot.groundedSceneLabels.joinToString())
     val observed = robot.detection
     if (observed.fresh) {
-        Text("${observed.faces} faces · " + if (observed.markers.isEmpty()) "No course markers"
+        Text("${if(observed.facesFresh) observed.faces.toString() else "Waiting for"} faces · " + if (observed.markers.isEmpty()) "No course markers"
             else "Markers ${observed.markers.sorted().joinToString()}")
     }
 }
@@ -64,6 +64,11 @@ internal fun CameraPanel(robot: LiveRobot) {
 internal fun DrivePad(robot: LiveRobot,enabled: Boolean,owner: ControlOwner = ControlOwner.ACTIVITY,
     takeControl: (() -> Long)? = null,onStep: (Int,Int) -> Unit = { _,_ -> }) {
     val session=(LocalContext.current.applicationContext as WorkshopApplication).session
+    var manualSpeed by remember(session) { mutableFloatStateOf(session.settings.getFloat("explorer-speed",100f).coerceIn(30f,RobotMotion.MAX_WHEEL_MMPS)) }
+    val latestSpeed by rememberUpdatedState(manualSpeed)
+    fun driveStep(forward: Int,turn: Int) {
+        robot.drive(forward,turn,if(forward==0) 48f else if(owner==ControlOwner.MANUAL) latestSpeed else 100f)
+    }
     var held by remember { mutableStateOf<Pair<Int,Int>?>(null) }
     var activeToken by remember { mutableLongStateOf(-1L) }
     var gesture by remember { mutableLongStateOf(0L) }
@@ -85,7 +90,7 @@ internal fun DrivePad(robot: LiveRobot,enabled: Boolean,owner: ControlOwner = Co
             if(!owns(token,id)) return@LaunchedEffect
             onStepLatest(direction.first,direction.second)
             while(owns(token,id)) {
-                robot.drive(direction.first,direction.second)
+                driveStep(direction.first,direction.second)
                 delay(85)
             }
         } finally { if(session.owns(token,owner) && gesture==id) robot.stop() }
@@ -93,6 +98,12 @@ internal fun DrivePad(robot: LiveRobot,enabled: Boolean,owner: ControlOwner = Co
     DisposableEffect(robot) { onDispose {
         if(activeToken>=0 && session.owns(activeToken,owner)) robot.stop()
     } }
+    if(owner==ControlOwner.MANUAL) {
+        Text("Driving speed: ${manualSpeed.toInt()} mm/s",style=MaterialTheme.typography.titleSmall)
+        Slider(value=manualSpeed,onValueChange={ manualSpeed=it },
+            onValueChangeFinished={ session.settings.edit().putFloat("explorer-speed",manualSpeed).apply() },
+            valueRange=30f..RobotMotion.MAX_WHEEL_MMPS,enabled=enabled)
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf(Triple("Left", 0, -1), Triple("Forward", 1, 0), Triple("Back", -1, 0), Triple("Right", 0, 1))
             .forEach { (label, forward, turn) ->
@@ -106,7 +117,7 @@ internal fun DrivePad(robot: LiveRobot,enabled: Boolean,owner: ControlOwner = Co
                                     try {
                                         if(owns(token,id)) {
                                             onStepLatest(forward,turn)
-                                            robot.drive(forward,turn)
+                                            driveStep(forward,turn)
                                             delay(175)
                                         }
                                     } finally { if(session.owns(token,owner) && gesture==id) robot.stop() }
@@ -154,12 +165,12 @@ internal fun LiveExplorer(robot: LiveRobot, foreground: Boolean) {
         CameraPanel(robot)
         DrivePad(robot,foreground && telemetry?.blocked==false,ControlOwner.MANUAL,::acquireManual)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { acquireManual();robot.setHead(0.35f) }) { Text("Head up") }
-            OutlinedButton(onClick = { acquireManual();robot.setHead(-0.15f) }) { Text("Head down") }
+            OutlinedButton(onClick = { acquireManual();robot.setHead(RobotMotion.MAX_HEAD) }) { Text("Head up") }
+            OutlinedButton(onClick = { acquireManual();robot.setHead(RobotMotion.MIN_HEAD) }) { Text("Head down") }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { acquireManual();robot.setLift(58f) }) { Text("Lift up") }
-            OutlinedButton(onClick = { acquireManual();robot.setLift(32f) }) { Text("Lift down") }
+            OutlinedButton(onClick = { acquireManual();robot.setLift(RobotMotion.MAX_LIFT) }) { Text("Lift up") }
+            OutlinedButton(onClick = { acquireManual();robot.setLift(RobotMotion.MIN_LIFT) }) { Text("Lift down") }
         }
     }
 }

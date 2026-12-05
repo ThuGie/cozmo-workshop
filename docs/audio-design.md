@@ -41,3 +41,8 @@ No listening or physical speaker verification has been performed for the new voi
 The authored library now has forty intents, including distinct wake, connection, farewell, win/loss, pride, fear/impact, dizzy, pickup/placement, thinking, charger, low-battery, hiccup and sneeze variants. Each has a separate vowel/melody/cadence definition and procedural eye performance. Charging and low battery add a non-eye battery overlay. Win/loss, trick pride and repair completion have declarative head/lift/gaze/cube-light beats on the owning monotonic timeline; held cubes prevent decorative lift lowering.
 
 All 39 original singing IDs have replacement scores. Ten existing arrangements remain; the remaining scores use reference MIDI note/timing metadata with new synthesized instrumentation. Original sound recordings are not bundled. These additions are still awaiting actual speaker listening and do not recreate every original clip or establish complete event routing parity.
+
+
+## Current source timing changes
+
+The library now has 41 intents including an independently synthesized Fire Truck siren. Greeting, invitation, boredom and yawning/rest have distinct head/lift/gaze timelines. Transport calls the timeline start callback when dispatching the first 744-sample frame; synthesis completion no longer starts the expression clock. Firmware buffering and real speaker latency remain unmeasured. Equal-priority interruption and higher-priority rejection retain their existing rules. Offline speech synthesis is serialized so simultaneous name/chat requests cannot consume each other's completion callbacks.

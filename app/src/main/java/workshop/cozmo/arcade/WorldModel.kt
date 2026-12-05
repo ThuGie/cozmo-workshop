@@ -29,6 +29,17 @@ internal data class CubeMotion(val objectId: Int, val moving: Boolean, val x: Fl
 internal data class FaceTrack(val x: Float, val y: Float, val width: Float, val name: String? = null)
 internal data class CameraRobotPose(val x: Float,val y: Float,val heading: Float,val headAngle: Float,val pitch: Float,val at: Long)
 internal data class CameraVector(val right: Double,val down: Double,val forward: Double)
+internal data class MarkerPose(val rightMm: Double,val forwardMm: Double,val yaw: Double,
+    val confidence: Double,val at: Long,val downMm: Double=0.0,
+    val observer: CameraRobotPose?=null,val surfaceNormal: CameraVector?=null) {
+    fun robotPoint(): RobotRelativePoint? {
+        val pose=observer ?: return null
+        if(kotlin.math.abs(at-pose.at)>150) return null
+        return pose.cameraPoint(forwardMm,downMm,rightMm)
+    }
+    fun cube(id: Int)=CubePose(id,rightMm,forwardMm,yaw,confidence,at,downMm,observer,surfaceNormal)
+}
+internal data class GroundRegion(val points: List<MapPoint>,val confidence: Double,val at: Long)
 internal data class CubePose(val cubeId: Int, val rightMm: Double, val forwardMm: Double,
     val yaw: Double, val confidence: Double, val at: Long, val downMm: Double = 0.0, val observer: CameraRobotPose? = null, val surfaceNormal: CameraVector? = null)
 internal data class RobotRelativePoint(val forward: Double,val right: Double,val height: Double)
@@ -108,6 +119,65 @@ internal class LocalWorld {
         }
         while(obstacles.size>256) obstacles.remove(obstacles.minByOrNull { it.value.at }!!.key)
     }
+    private val floorCells=mutableMapOf<Pair<Int,Int>,Long>()
+    private val probes=mutableMapOf<Triple<Int,Int,Int>,Long>()
+    private fun cell(point: MapPoint)=floor(point.x/25).toInt() to floor(point.y/25).toInt()
+    private fun inside(point: MapPoint,polygon: List<MapPoint>): Boolean {
+        var sign=0
+        for(i in polygon.indices) {
+            val a=polygon[i];val b=polygon[(i+1)%polygon.size]
+            val cross=(b.x-a.x)*(point.y-a.y)-(b.y-a.y)*(point.x-a.x)
+            if(abs(cross)<1e-6) continue
+            val direction=if(cross>0) 1 else -1
+            if(sign!=0 && sign!=direction) return false
+            sign=direction
+        }
+        return polygon.size>=3
+    }
+    fun observeGround(regions: List<GroundRegion>,now: Long) {
+        floorCells.entries.removeAll { now-it.value>20000 }
+        for(region in regions) {
+            if(region.confidence<.8 || now-region.at !in 0..650) continue
+            val polygon=region.points.map { correction.point(it.x,it.y) }
+            if(polygon.size<3) continue
+            val minX=floor(polygon.minOf { it.x }/25).toInt();val maxX=floor(polygon.maxOf { it.x }/25).toInt()
+            val minY=floor(polygon.minOf { it.y }/25).toInt();val maxY=floor(polygon.maxOf { it.y }/25).toInt()
+            if(maxX-minX>40 || maxY-minY>40) continue
+            for(x in minX..maxX) for(y in minY..maxY) {
+                val point=MapPoint(x*25.0+12.5,y*25.0+12.5)
+                if(inside(point,polygon)) floorCells[x to y]=region.at
+            }
+        }
+        while(floorCells.size>1000) floorCells.remove(floorCells.minByOrNull { it.value }!!.key)
+    }
+    fun groundKnown(point: MapPoint,now: Long): Boolean {
+        val origin=cell(point)
+        return (-1..1).any { dx -> (-1..1).any { dy ->
+            val key=(origin.first+dx) to (origin.second+dy)
+            val at=floorCells[key]
+            at!=null && now-at in 0..20000 && hypot(key.first*25+12.5-point.x,key.second*25+12.5-point.y)<=22
+        } }
+    }
+    fun runway(robot: Telemetry,now: Long,maxDistance: Double=250.0): Double {
+        val origin=robotPosition(robot);val heading=mapHeading(robot.heading.toDouble())
+        val c=cos(heading);val sn=sin(heading)
+        var free=0.0
+        for(distance in 10..maxDistance.toInt() step 10) {
+            val center=MapPoint(origin.x+c*distance,origin.y+sn*distance)
+            if(occupied(center,now,45.0) || !listOf(-25.0,0.0,25.0).all { side ->
+                groundKnown(MapPoint(center.x-sn*side,center.y+c*side),now)
+            }) break
+            free=distance.toDouble()
+        }
+        return free
+    }
+    fun takeProbe(robot: Telemetry,now: Long): Boolean {
+        probes.entries.removeAll { now-it.value>60000 }
+        val key=Triple(floor(robot.x/60).toInt(),floor(robot.y/60).toInt(),floor((robot.heading+Math.PI)/(Math.PI/4)).toInt())
+        if(probes.containsKey(key) || pathBlocked(robot,now,100.0)) return false
+        probes[key]=now
+        return true
+    }
     fun robotPosition(robot: Telemetry)=correction.point(robot.x.toDouble(),robot.y.toDouble())
     fun mapPoint(raw: MapPoint)=correction.point(raw.x,raw.y)
     fun mapHeading(raw: Double)=raw+correction.rotation
@@ -141,7 +211,11 @@ internal class LocalWorld {
         val steps=kotlin.math.ceil(hypot(b.x-a.x,b.y-a.y)/15).toInt().coerceAtLeast(1)
         return (0..steps).all { i ->
             val t=i.toDouble()/steps
-            !occupied(MapPoint(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t),now,clearance)
+            val point=MapPoint(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t)
+            val heading=atan2(b.y-a.y,b.x-a.x)
+            !occupied(point,now,clearance) && listOf(-25.0,0.0,25.0).all { side ->
+                groundKnown(MapPoint(point.x-sin(heading)*side,point.y+cos(heading)*side),now)
+            }
         }
     }
     fun pathBlocked(robot: Telemetry,now: Long,distance: Double=140.0): Boolean {
@@ -162,7 +236,7 @@ internal class LocalWorld {
         failedTraversals.addLast(FailedTraversal(robot.x,robot.y,robot.heading,now))
         while(failedTraversals.size>16) failedTraversals.removeFirst()
     }
-    fun invalidate() { generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();visited.clear();failedTraversals.clear();movedAt.clear();lastVisited=null }
+    fun invalidate() { generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();visited.clear();failedTraversals.clear();movedAt.clear();lastVisited=null }
     fun forget(id: Int, observedAt: Long? = null) {
         positions.remove(id)
         if(observedAt!=null) movedAt[id]=observedAt
@@ -181,7 +255,16 @@ internal class LocalWorld {
             val known=positions[pose.cubeId]
             pose.confidence>=.9 && known!=null && now-known.seenAt<10000 && now-known.anchoredAt<45000 && now-(movedAt[pose.cubeId] ?: 0L)>1500
         }.map { (pose,point) -> point to positions.getValue(pose.cubeId).let { MapPoint(it.x,it.y) } }
-        raw.firstOrNull()?.first?.observer?.let { correction.correct(anchors,it) }
+        raw.firstOrNull()?.first?.observer?.let {
+            val before=correction.point(it.x.toDouble(),it.y.toDouble())
+            val angle=correction.rotation
+            if(correction.correct(anchors,it)) {
+                val after=correction.point(it.x.toDouble(),it.y.toDouble())
+                if(hypot(before.x-after.x,before.y-after.y)>5 || abs(angle-correction.rotation)>.02) {
+                    floorCells.clear();obstacles.clear()
+                }
+            }
+        }
         for((pose,point) in raw) {
             val observed=correction.point(point.x,point.y)
             val known=positions[pose.cubeId]
@@ -205,6 +288,15 @@ internal class LocalWorld {
     }
     fun visit(robot: Telemetry) {
         val p=correction.point(robot.x.toDouble(),robot.y.toDouble())
+        val now=android.os.SystemClock.elapsedRealtime()
+        // Only the floor under the robot is established by current contact.
+        if(!robot.unsafe && !robot.onCharger) {
+            val heading=mapHeading(robot.heading.toDouble());val c=cos(heading);val sn=sin(heading)
+            for(forward in -35..35 step 10) for(side in -25..25 step 10) {
+                if((forward/40.0).pow(2)+(side/30.0).pow(2)>1) continue
+                floorCells[cell(MapPoint(p.x+c*forward-sn*side,p.y+sn*forward+c*side))]=now
+            }
+        }
         val cell=floor(p.x/100).toInt() to floor(p.y/100).toInt()
         if(cell==lastVisited) return
         lastVisited=cell
@@ -234,7 +326,8 @@ internal class LocalWorld {
                 val x=it.x-position.x;val y=it.y-position.y
                 now-it.at in 0..8000 && x*dx+y*dy in 0.0..300.0 && kotlin.math.abs(x*dy-y*dx)<it.radius+35
             }
-            blocked*3000+occupied*2000+failed*1000+minOf(visited[cell] ?: 0,20)*5+kotlin.math.abs(angle-heading)*4
+            val known=groundKnown(MapPoint(position.x+100*dx,position.y+100*dy),now)
+            blocked*3000+occupied*2000+failed*1000+(if(known) 0 else 40)+minOf(visited[cell] ?: 0,20)*5+kotlin.math.abs(angle-heading)*4
         }
         return selected-correction.rotation
     }

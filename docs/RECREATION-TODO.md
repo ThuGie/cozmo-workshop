@@ -43,3 +43,10 @@ Goal: an autonomous, fast, playful, interactive robot companion. Do not mark thi
 ## Current delivery boundary
 
 The 0.3.1 source contains startup/departure race fixes, lift angle-to-height decoding, explicit service shutdown, faster sustained movement, quiet idle reactions, offline hand detection with a motion fallback, automatic LED/marker association, cube memory/reacquisition and a nineteen-control procedural-eye renderer. The original complete audio repertoire, full authored facial repertoire, and physical acceptance of the latest interaction changes remain unfinished. Earlier simulated-room work was removed at the user's request; it is not acceptance evidence.
+
+
+## December 5 source progress
+
+The active source pass adds original functional cube/charger markers, camera/pose timestamp history, separate perception workers, observed-floor mapping, velocity steering, wake retry/error states, measured stack geometry, first-audio-frame expression timing, Fire Truck, grounded subject-specific local comments and exportable health diagnostics. Download/setup and proper release signing are committed separately.
+
+Latest changes remain uncompiled, without new tests or a published APK. Hardware acceptance and original-animation/reachable-feature gaps remain in `reference/feature-matrix.md`. Tailscale support remains excluded.

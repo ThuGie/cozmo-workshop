@@ -21,7 +21,7 @@ internal enum class VoiceIntent(val duration: Double, val pitch: Double, val syl
     FEAR(.85,360.0,3,.11), PAIN(.45,410.0,1,.12), DIZZY(1.7,210.0,4,.09),
     PICKUP(.9,350.0,2,.04), PUTDOWN(.8,265.0,2,.025), THINK(1.15,205.0,3,.035),
     CHARGING(1.4,175.0,3,.035), LOW_BATTERY(1.7,145.0,2,.12),
-    HICCUP(.35,280.0,1,.07), SNEEZE(1.05,290.0,3,.2)
+    HICCUP(.35,280.0,1,.07), SNEEZE(1.05,290.0,3,.2), FIRETRUCK(3.6,420.0,6,.01)
 }
 internal fun behaviorVoice(behavior: Behavior): VoiceIntent = when (behavior) {
     Behavior.REST -> VoiceIntent.YAWN
@@ -37,6 +37,17 @@ internal fun behaviorVoice(behavior: Behavior): VoiceIntent = when (behavior) {
 internal fun vocalize(behavior: Behavior, seed: Int): List<ByteArray> = vocalize(behaviorVoice(behavior),seed)
 /** Original formant-synthesized vocal language. No stock media or model is required. */
 internal fun vocalize(intent: VoiceIntent, seed: Int): List<ByteArray> {
+    if(intent==VoiceIntent.FIRETRUCK) {
+        var phase=0.0
+        val pcm=IntArray((intent.duration*22050).toInt()) { i ->
+            val t=i/22050.0
+            val hz=430+210*(.5-.5*cos(t*PI*3.3))
+            phase+=2*PI*hz/22050
+            val fade=minOf(1.0,t/.035,(intent.duration-t)/.09).coerceIn(0.0,1.0)
+            ((sin(phase)+.17*sin(phase*2))*7500*fade).toInt()
+        }
+        return packLeveledSpeech(pcm,targetRms=5500.0,raiseOnly=false)
+    }
     val random = Random(seed)
     val variation = 0.94 + random.nextDouble() * 0.12
     val duration = intent.duration * variation
@@ -82,6 +93,7 @@ internal fun vocalize(intent: VoiceIntent, seed: Int): List<ByteArray> {
         VoiceIntent.LOW_BATTERY -> intArrayOf(3,4)
         VoiceIntent.HICCUP -> intArrayOf(1)
         VoiceIntent.SNEEZE -> intArrayOf(0,1,4)
+        VoiceIntent.FIRETRUCK -> intArrayOf(0,1)
     }
     val formants=arrayOf(700.0 to 1150.0,300.0 to 2300.0,450.0 to 1800.0,350.0 to 850.0,500.0 to 1300.0)
     val melody=when(intent) {

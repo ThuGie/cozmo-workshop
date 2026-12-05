@@ -198,6 +198,7 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                             val paid=canPlay && session.care.sparks>0
                             if(session.care.sparks==0) Text("Let Cozmo play by himself to earn more turns.")
                             KidChoice("Fist bump","Gently bump his raised lift.",R.drawable.kids_fist_bump,paid,"Try it") { session.fistBump() }
+                            KidChoice("Fire truck","A wee-woo from your tiny friend!",R.drawable.kids_firetruck,paid,"Try it") { session.fireTruck() }
                             KidChoice("Peekaboo","Hide your face. Then pop back!",R.drawable.kids_peekaboo,paid,"Try it") { session.peekaboo() }
                             KidChoice("Roll a cube","Give that block a little tumble.",R.drawable.kids_roll,paid && session.robot.cubeIds.isNotEmpty(),"Try it") { session.cubeTrick(CubeTrick.ROLL) }
                             KidChoice("Stack cubes","Two blocks, one tiny builder.",R.drawable.kids_stack,paid && session.robot.cubeIds.size>=2,"Try it") { session.cubeTrick(CubeTrick.STACK) }
@@ -241,6 +242,7 @@ private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
                     },style=MaterialTheme.typography.bodyMedium)
                 }
             }
+            if(playing && (!robot.cameraFresh || !robot.detection.fresh)) Text("I’m waiting for my camera. Ask a grown-up to check my view.",style=MaterialTheme.typography.bodyMedium)
             if(!session.autonomous && robot.connected && session.activity!="Paused") Text(session.activity,style=MaterialTheme.typography.bodyMedium)
             if(robot.connected && !safe) Text(when {
                 !robot.telemetryFresh->"Waiting for Cozmo…"
@@ -283,7 +285,7 @@ private fun KidPageTitle(title: String,image: Int) {
 private fun KidChoice(title: String,description: String,image: Int,enabled: Boolean,action: String,onClick: ()->Unit) {
     Surface(onClick=onClick,enabled=enabled,color=(when(image) {
         R.drawable.kids_quick_tap->Color(0xFFFFEDC1)
-        R.drawable.kids_keepaway,R.drawable.kids_roll->Color(0xFFFFE1D2)
+        R.drawable.kids_keepaway,R.drawable.kids_roll,R.drawable.kids_firetruck->Color(0xFFFFE1D2)
         R.drawable.kids_memory,R.drawable.kids_peekaboo->Color(0xFFE4E5F6)
         else->MaterialTheme.colorScheme.primaryContainer
     }).copy(alpha=if(enabled) 1f else .6f),shape=RoundedCornerShape(16.dp)) {
@@ -303,8 +305,9 @@ private fun KidActivity(session: RobotSession) {
         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text(session.activity,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
             Text(when {
+                session.detail.contains("Snack charge",true)->session.detail
                 session.detail.contains("Shake",true)->"Shake the cube!"
-                session.detail.contains("offer",true)->"Put the cube in front. Tap it!"
+                session.detail.contains("offer",true)->"Set the cube in front of Cozmo."
                 session.detail.contains("Eating",true)->"Yum, yum!"
                 session.detail.contains("checking",true)->"Give Cozmo room to move."
                 session.detail.isNotBlank()->session.detail

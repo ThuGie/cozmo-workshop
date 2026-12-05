@@ -4,7 +4,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -23,15 +23,32 @@ internal fun WorkshopSettings(session: RobotSession,muted: Boolean,onMute: (Bool
         Slider(volume.toFloat(),{ onVolume(it.toInt()) },valueRange=0f..100f,enabled=!muted)
         SettingsToggle("Reduce screen motion","Keeps the app’s animations still. Robot movement is separate.",reduced,onReduced)
         SettingsToggle("Freeplay movement","Let Cozmo explore and play on his own.",session.movement,session::allowFreeplayMovement)
-        SettingsToggle("Return home to rest","Uses the charger remembered in this session.",session.returnHomeToRest,session::enableReturnHomeToRest)
+        SettingsToggle("Return home to rest","Uses a remembered dock or a calibrated charger sticker.",session.returnHomeToRest,session::enableReturnHomeToRest)
         HorizontalDivider()
         Text("His own little personality",style=MaterialTheme.typography.titleLarge)
         SettingsToggle("Spontaneous comments","On-device AI reacts to what he sees and chooses to do.",session.personalityEnabled,session::enablePersonality)
         Text(session.personalityStatus,style=MaterialTheme.typography.bodyMedium)
         OutlinedButton(onClick=onPersonality) { Text(if(session.companion.installed) "Chat & model settings" else "Set up personality") }
         HorizontalDivider()
+        SettingsToggle("Sharper camera","Monochrome gives more real horizontal detail; turn off for color.",session.robot.sharpCamera,session.robot::useSharpCamera)
         Text("Connection & home",style=MaterialTheme.typography.titleLarge)
         Text(session.home.status)
+        Text(session.robot.chargerVisionStatus,style=MaterialTheme.typography.bodySmall)
+        var width by remember { mutableStateOf(session.settings.getFloat("charger-marker-width",27f).toString()) }
+        var height by remember { mutableStateOf(session.settings.getFloat("charger-marker-height",20f).toString()) }
+        Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(width,{ width=it.take(6) },label={ Text("Sticker width (mm)") },singleLine=true,modifier=Modifier.weight(1f))
+            OutlinedTextField(height,{ height=it.take(6) },label={ Text("Height (mm)") },singleLine=true,modifier=Modifier.weight(1f))
+        }
+        val w=width.toFloatOrNull();val h=height.toFloatOrNull()
+        OutlinedButton(enabled=w!=null && h!=null && w in 5f..100f && h in 5f..100f,onClick={
+            session.pause("Charger marker size changed")
+            session.settings.edit().putFloat("charger-marker-width",w!!).putFloat("charger-marker-height",h!!).apply()
+            session.home.forgetStickerCalibration()
+        }) { Text("Save sticker size") }
+        if(session.home.visuallyCalibrated) OutlinedButton(onClick={
+            session.pause("Charger sticker calibration cleared");session.home.forgetStickerCalibration()
+        }) { Text("Forget sticker calibration") }
         if(session.home.anchor!=null) OutlinedButton(onClick={
             session.pause("Home position cleared")
             session.home.invalidate("home forgotten")

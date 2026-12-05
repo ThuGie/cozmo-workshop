@@ -3,6 +3,9 @@ package workshop.cozmo.arcade
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
@@ -13,6 +16,8 @@ import java.util.Locale
 internal class OfflineSpeech(private val context: Context) : AutoCloseable {
     private lateinit var engine: TextToSpeech
     @Volatile private var ready = false
+    private val initialized=CompletableDeferred<Boolean>()
+    private val synthesis=Mutex()
     private val callbacks = Channel<Pair<String, Boolean>>(Channel.BUFFERED)
 
     init {
@@ -25,6 +30,7 @@ internal class OfflineSpeech(private val context: Context) : AutoCloseable {
                 }
                 ready = voice != null && engine.setVoice(voice) == TextToSpeech.SUCCESS
             }
+            initialized.complete(ready)
         }
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) = Unit
@@ -45,25 +51,25 @@ internal class OfflineSpeech(private val context: Context) : AutoCloseable {
         engine.speak(text.take(160), TextToSpeech.QUEUE_FLUSH, null, "cozmo-companion")
     }
 
-    suspend fun synthesize(text: String, mood: Mood): List<ByteArray> = withContext(Dispatchers.IO) {
-        if (!ready) return@withContext emptyList()
+    suspend fun synthesize(text: String, mood: Mood): List<ByteArray> = synthesis.withLock { withContext(Dispatchers.IO) {
+        if(withTimeoutOrNull(2000) { initialized.await() }!=true || !ready) return@withContext emptyList()
         val file = File.createTempFile("cozmo-voice-", ".wav", context.cacheDir)
         try {
             configure(mood)
             if (engine.synthesizeToFile(text.take(160), null, file, file.name) != TextToSpeech.SUCCESS)
                 return@withContext emptyList()
             var succeeded = false
-            withTimeoutOrNull(2200) {
+            withTimeoutOrNull(5000) {
                 for ((id, success) in callbacks) if (id == file.name) {
                     succeeded = success
                     break
                 }
             }
             if (succeeded && file.length() in 44..2_500_000) encodeWave(file.readBytes()) else emptyList()
-        } finally { file.delete() }
-    }
+        } finally { engine.stop();file.delete() }
+    } }
 
-    override fun close() { ready = false; engine.stop(); engine.shutdown(); callbacks.close() }
+    override fun close() { initialized.complete(false);ready = false; engine.stop(); engine.shutdown(); callbacks.close() }
 }
 
 internal fun encodeWave(bytes: ByteArray): List<ByteArray> {

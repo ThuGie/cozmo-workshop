@@ -100,13 +100,13 @@ internal suspend fun RobotSession.stageForCube(id: Int) {
                         val changed=atan2(sin((current.heading-previousHeading).toDouble()),cos((current.heading-previousHeading).toDouble()))
                         if(abs(changed)>.02) { previousHeading=current.heading;turnProgressAt=now }
                         check(now-turnProgressAt<1000) { "No observed turning progress along the cube route" }
-                        robot.drive(0,if(error>0) 1 else -1,45f)
+                        robot.driveVelocity(0f,(error*2.4).toFloat().coerceIn(-1.5f,1.5f))
                         progressAt=now;previous=position
                     } else {
                         turnProgressAt=now;previousHeading=current.heading
                         if(hypot(position.x-previous.x,position.y-previous.y)>3) { progressAt=now;previous=position }
                         check(now-progressAt<850) { "No observed progress along the cube route" }
-                        robot.drive(1,0,if(distance<65) 45f else 90f)
+                        robot.driveVelocity((distance*1.3).toFloat().coerceIn(20f,90f),(error*2.4).toFloat())
                     }
                     delay(65)
                 }

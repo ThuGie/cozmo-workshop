@@ -56,6 +56,7 @@ internal object ProceduralEyes {
             VoiceIntent.DISAPPOINTMENT,VoiceIntent.SIGH,VoiceIntent.BORED,VoiceIntent.LOSE,VoiceIntent.LOW_BATTERY -> Mood.SAD
             VoiceIntent.YAWN,VoiceIntent.SNORE,VoiceIntent.SLEEP -> Mood.SLEEPY
             VoiceIntent.SURPRISE,VoiceIntent.ALARM,VoiceIntent.PICKUP,VoiceIntent.FEAR,VoiceIntent.PAIN -> Mood.SURPRISED
+            VoiceIntent.FIRETRUCK -> Mood.EXCITED
             VoiceIntent.DELIGHT,VoiceIntent.LAUGH,VoiceIntent.GIGGLE,VoiceIntent.REWARD,VoiceIntent.WIN,VoiceIntent.PRIDE,VoiceIntent.PUTDOWN -> Mood.HAPPY
             else -> Mood.CURIOUS
         })
@@ -133,6 +134,12 @@ internal object ProceduralEyes {
                 val fill=if(intent==VoiceIntent.CHARGING) (24*progress).toInt() else 3
                 if(intent==VoiceIntent.CHARGING || (seconds*4).toInt()%2==0)
                     for(y in 28..30) line(52,y,1,0,fill)
+            }
+            VoiceIntent.FIRETRUCK -> {
+                val x=if((seconds*4).toInt()%2==0) 10 else 111
+                line(x,4,1,0,7);line(x,7,1,0,7)
+                line(x,4,0,1,4);line(x+6,4,0,1,4)
+                line(x+3,0,0,1,2)
             }
             VoiceIntent.SLEEP,VoiceIntent.SNORE -> {
                 val x=104+(progress*6).toInt();val y=9-(progress*5).toInt()

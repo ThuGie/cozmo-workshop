@@ -56,6 +56,11 @@ internal fun PersonalitySetup(local: LocalCompanion,enabled: Boolean,onImport: (
             Text("Model source and license")
         }
         Text("Freeplay works without this model. Spoken comments also need an offline voice installed on your phone.",style=MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick={
+            val intent=Intent(android.speech.tts.TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)
+            if(intent.resolveActivity(context.packageManager)!=null) context.startActivity(intent)
+            else context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS))
+        },modifier=Modifier.heightIn(min=48.dp)) { Text("Set up an offline speaking voice") }
         HorizontalDivider()
     }
 }

@@ -216,29 +216,63 @@ internal fun RobotSession.feed() = runActivity("Feeding") {
     cue(Mood.CURIOUS, Behavior.CUBE)
     val started = SystemClock.elapsedRealtime()
     describeActivity("Shake cube 1 to charge the snack.")
-    var shakes = 0; var last = started
-    check(waitUntil(20000) {
-        val event = robot.lastCubeMovement(cube)
-        if (event != null && event.objectId == cube && event.at > last && event.moving) {
-            last = event.at; shakes++; robot.lightCube(0, if (shakes >= 3) 0x48ff99 else 0xffcc22)
+    var chargedMs=0L
+    var lastMovement=started
+    var lastProgress=-1
+    check(waitUntil(30000) {
+        val event=robot.lastCubeMovement(cube)
+        if(event!=null && event.at>lastMovement) {
+            val gap=event.at-lastMovement
+            lastMovement=event.at
+            if(event.moving && gap in 1..300) chargedMs+=gap.coerceAtMost(150)
         }
-        shakes >= 3
-    }) { "Cube charging timed out. Try shaking it again." }
-    describeActivity("Set cube 1 in front of Cozmo and tap it to offer the snack.")
-    val tap = robot.tap?.second ?: 0
-    check(waitUntil(15000) { robot.firstTapAfter(tap,setOf(0))!=null }) { "Snack offer timed out." }
+        val progress=(chargedMs*100/3000).toInt().coerceIn(0,100)
+        if(progress/10!=lastProgress) {
+            lastProgress=progress/10
+            robot.lightCube(0,if(progress==100) 0x48ff99 else 0xffaa22)
+            describeActivity("Shake the cube! Snack charge $progress%")
+        }
+        chargedMs>=3000
+    }) { "Cube charging timed out. Keep shaking the lit cube for a few seconds." }
+    robot.lightCube(0,0x48ff99)
+    describeActivity("Set the green cube on the floor in front of Cozmo, printed face toward him.")
     check(headTo(-.1f)) { "Couldn't look toward the snack" }
-    if(freshCube(cube)==null) {
-        describeActivity("Looking for the offered cube")
-        associateVisibleCubes()
+    val offerDeadline=SystemClock.elapsedRealtime()+35000
+    var stableSince=0L
+    var previous: CubePose?=null
+    var offered=false
+    var identifyAt=0L
+    while(SystemClock.elapsedRealtime()<offerDeadline) {
+        check(robot.telemetryFresh && robot.telemetry?.blocked==false) { "Feeding interrupted" }
+        val now=SystemClock.elapsedRealtime()
+        val pose=freshCube(cube)
+        if(pose==null) {
+            stableSince=0L;previous=null
+            if(now-identifyAt>3500 && robot.detection.fresh && robot.cubeVision?.unknownVisible?.let { it>0 }==true) {
+                identifyAt=now
+                describeActivity("Looking for the green cube. Keep its printed face toward Cozmo.")
+                associateVisibleCubes()
+                robot.lightCube(0,0x48ff99)
+            }
+        } else if(pose.at!=previous?.at) {
+            val before=previous
+            val steady=before!=null && abs(pose.forwardMm-before.forwardMm)<10 && abs(pose.rightMm-before.rightMm)<10
+            if(!steady) stableSince=now
+            previous=pose
+            if(steady && stableSince>0 && now-stableSince>=450 && pose.forwardMm in 60.0..450.0 && abs(pose.rightMm)<180) {
+                offered=true;break
+            }
+        }
+        delay(70)
     }
-    check(waitUntil(7000) {
-        freshCube(cube)?.let { it.forwardMm in 60.0..240.0 && abs(it.rightMm)<75 }==true
-    }) { "Cube 1 wasn't visible close enough to feed. Face its printed marker toward Cozmo." }
+    check(offered) { "I couldn't track the snack. Show the green cube's printed face in Cozmo's camera view." }
+    describeActivity("Walking to the cube snack")
+    approachCube(cube,85.0)
     describeActivity("Eating the cube snack")
     vocal(VoiceIntent.SNACK,Mood.HAPPY)
-    repeat(3) {
+    repeat(5) {
         check(headTo(if(it%2==0) -.05f else -.15f)) { "Snack movement interrupted" }
+        check(liftTo(if(it%2==0) 38f else 32f)) { "Snack lift interrupted" }
         robot.lightCube(0,if(it%2==0) 0x48ff99 else 0x16402a)
         delay(220)
     }
@@ -279,12 +313,12 @@ internal fun RobotSession.fistBump() = runActivity("Fist bump", 1) {
 }
 internal fun RobotSession.peekaboo() = runActivity("Peekaboo", 1) {
     describeActivity("Let Cozmo see your face")
-    check(waitUntil(12000) { robot.detection.fresh && robot.detection.faces > 0 }) { "No face seen." }
+    check(waitUntil(12000) { robot.detection.fresh && robot.detection.facesFresh && robot.detection.faces > 0 }) { "No face seen." }
     describeActivity("Hide your face")
-    check(waitUntil(12000) { robot.detection.fresh && robot.detection.faces == 0 }) { "Your face is still visible." }
+    check(waitUntil(12000) { robot.detection.fresh && robot.detection.facesFresh && robot.detection.faces == 0 }) { "Your face is still visible." }
     cue(Mood.CURIOUS, Behavior.LOOK)
     describeActivity("Come back into view!")
-    check(waitUntil(12000) { robot.detection.fresh && robot.detection.faces > 0 }) { "Couldn't see your face again." }
+    check(waitUntil(12000) { robot.detection.fresh && robot.detection.facesFresh && robot.detection.faces > 0 }) { "Couldn't see your face again." }
     vocal(VoiceIntent.SURPRISE,Mood.SURPRISED); care.apply("PeekAboo")
     describeActivity("Peekaboo! I see you.")
 }
@@ -317,4 +351,11 @@ internal fun RobotSession.bouncer() = runActivity("Bouncer", 1) {
         delay(700)
     }
     care.apply("Pounce");describeActivity("Bouncer finished · $returns confirmed returns")
+}
+
+/** Independently authored siren and choreography; no stock recording is used. */
+internal fun RobotSession.fireTruck() = runActivity("Fire truck",1) {
+    describeActivity("Tiny fire truck coming through!")
+    performReaction(Reactions.firetruck)
+    describeActivity("All clear!")
 }

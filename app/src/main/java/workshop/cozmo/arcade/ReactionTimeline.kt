@@ -10,6 +10,32 @@ internal data class ReactionPerformance(val voice: VoiceIntent,val mood: Mood,va
 
 /** Authored replacements: one monotonic clock, no wheel movement, cancellable ownership. */
 internal object Reactions {
+    val firetruck=ReactionPerformance(VoiceIntent.FIRETRUCK,Mood.EXCITED,
+        (0..13).map { beat -> ReactionBeat(beat*250L,
+            head=if(beat%2==0) .28f else .43f,
+            lift=if(beat%4==0) 58f else if(beat%4==2) 32f else null,
+            gaze=if(beat%2==0) -.3f else .3f,
+            light=if(beat%2==0) 0xff4422 else 0x3366ff) } +
+            ReactionBeat(3600,head=.25f,lift=32f,gaze=0f,light=0))
+    val greeting=ReactionPerformance(VoiceIntent.GREETING,Mood.HAPPY,listOf(
+        ReactionBeat(0,head=.22f,lift=48f,gaze=0f),ReactionBeat(180,head=.46f,lift=76f),
+        ReactionBeat(520,head=.3f,gaze=-.18f),ReactionBeat(800,head=.38f,gaze=.18f),
+        ReactionBeat(1100,lift=32f,gaze=0f)))
+    val invitation=ReactionPerformance(VoiceIntent.REQUEST,Mood.EXCITED,listOf(
+        ReactionBeat(0,head=.3f,lift=56f),ReactionBeat(320,head=.48f,gaze=-.2f),
+        ReactionBeat(650,head=.24f,gaze=.2f),ReactionBeat(1080,lift=32f,gaze=0f)))
+    val bored=ReactionPerformance(VoiceIntent.BORED,Mood.SAD,listOf(
+        ReactionBeat(0,head=.12f,gaze=-.35f),ReactionBeat(550,head=-.12f),
+        ReactionBeat(1100,head=.18f,gaze=.35f),ReactionBeat(1700,gaze=0f)))
+    val rest=ReactionPerformance(VoiceIntent.YAWN,Mood.SLEEPY,listOf(
+        ReactionBeat(0,head=.12f,lift=32f),ReactionBeat(450,head=.56f,lift=60f),
+        ReactionBeat(1600,head=.35f,lift=44f),ReactionBeat(2600,head=-.15f,lift=32f)))
+    val frustrated=ReactionPerformance(VoiceIntent.FRUSTRATION,Mood.ANGRY,listOf(
+        ReactionBeat(0,head=.08f,gaze=-.3f),ReactionBeat(240,head=.22f,gaze=.3f),
+        ReactionBeat(530,head=.1f,gaze=-.2f),ReactionBeat(1000,head=.2f,gaze=0f)))
+    val curious=ReactionPerformance(VoiceIntent.CURIOUS,Mood.CURIOUS,listOf(
+        ReactionBeat(0,head=.12f,gaze=-.18f),ReactionBeat(280,head=.38f,gaze=.2f),
+        ReactionBeat(780,head=.25f,gaze=0f)))
     val win=ReactionPerformance(VoiceIntent.WIN,Mood.EXCITED,listOf(
         ReactionBeat(0,head=.3f,lift=48f,light=0x48ff99),
         ReactionBeat(300,head=.12f,gaze=-.25f),ReactionBeat(580,head=.4f,gaze=.25f),

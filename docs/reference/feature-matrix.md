@@ -81,3 +81,24 @@ Hiccup occurrence (300–3300 seconds), episode length (5–10), spacing (4500�
 ## Motion and pounce follow-up
 
 Generic image motion is no longer converted into a HandObservation. Actual hand detections drive gestures and hand-play; anonymous motion gets a lower-priority looking response. Moving-cube pounce has a sensed implementation under Tricks and a Freeplay candidate: a fresh identified ground-level cube plus its radio movement selects a target; approach uses visual alignment; the short final pounce is bounded by odometry and fresh safety/camera state; only actual cube taps confirm a catch. It has a sixty-second overall deadline. This is a deliberate moving-cube subset of reference PounceOnMotion, not a claim of arbitrary ground-object motion tracking parity. The original configuration lists PounceOnMotionAction among default unlocks; released-app observation remains pending.
+
+
+## December 5 implementation pass (uncompiled source)
+
+These updates describe source coverage, not observed physical success.
+
+| Feature | Added source behavior | Evidence and remaining limit |
+| --- | --- | --- |
+| Cube recognition | All six printed faces per original cube, native dictionary classification, separate radio mapping and two consistent world-space observations | Native-data derived. Live identity/range accuracy pending |
+| Charger recognition | Rectangular native marker class, upright orientation, three-frame confirmation and stale-result invalidation | Native Charger constructor gives 27 x 20 mm. Physical measurement and docking pending |
+| Perception | Camera/RobotState timestamp association; independent geometry, hand and face workers; real source resolution shown | Protocol/configuration derived; clock association and exposure behavior need hardware evidence |
+| Hands | Monotonic detector clock, retryable model errors, hand results independent of navigation; anonymous motion fallback | Inferred thresholds; affected-phone gesture acceptance pending |
+| Wake | Connected-session retries, explicit stages and bounded sensor/camera waits with visible failure reasons | Full charger departure remains unverified |
+| Exploration | Observed-floor map, bounded 12 mm probes, smooth velocity profiles and camera/odometry disagreement stops | Blank surfaces remain a monocular perception limitation |
+| Manipulation | Visually confirmed elevation; measured stack lift height/center alignment; repeated fresh placement observations; uncertain loads hold movement | Grasp geometry, occlusion handling and repeatability remain hardware blockers |
+| Find home | Contact-derived sticker calibration, schema migration, visual search after pickup, corrected map/body heading and contact/charging feedback | Docking not demonstrated; incomplete floor coverage can reject a route |
+| Expression/audio | 41 replacement intents; added greeting, invitation, boredom and yawn motion; first audio dispatch starts expression clock; Fire Truck siren/overlay/lights | Newly authored replacements, not all 1,035 clips; speaker listening pending |
+| Local personality | Downloadable model, subject-specific current-scene checks, serialized offline speech and voice-install shortcut | Partial real download/resume observed earlier; complete install/inference pending |
+| Diagnostics | Current perception/sensor health, behavior reasons and local plain-text export without camera images | Source implementation; final app review pending |
+
+No new tests or simulated sessions were added. Compilation is deferred until code completion, as requested. Original feature reachability observations, long autonomous/locked-screen sessions, manipulation repeatability and speaker listening remain required before parity can be claimed.

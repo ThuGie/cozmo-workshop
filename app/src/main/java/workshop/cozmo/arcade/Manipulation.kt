@@ -42,6 +42,7 @@ internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0) {
     val token=actionEpoch
     val deadline=SystemClock.elapsedRealtime()+12000
     var stable=0
+    var stableFrame=0L
     var lostAt=0L
     var lastBearing=0.0
     try {
@@ -50,6 +51,11 @@ internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0) {
             val now=SystemClock.elapsedRealtime()
             check(now<deadline) { "Cube alignment timed out" }
             check(robot.telemetryFresh && robot.telemetry?.blocked==false) { "Movement interrupted" }
+            if(robot.detection.handsFresh && robot.detection.hands.any { now-it.at in 0..650 && it.span>.18f }) {
+                robot.stop();stable=0
+                describeActivity("Waiting for the hand beside the cube to move away")
+                delay(70);continue
+            }
             val pose=freshCube(id)
             if(pose==null) {
                 robot.stop();stable=0
@@ -68,9 +74,13 @@ internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0) {
             val bearing=atan2(relative.right,relative.forward)
             lastBearing=bearing
             when {
-                abs(bearing)>0.09 -> { robot.drive(0,if(bearing>0) -1 else 1,35f);stable=0 }
-                relative.forward>stopMm+8 -> { robot.drive(1,0,if(relative.forward<150) 30f else 75f);stable=0 }
-                else -> { robot.stop();stable++ }
+                abs(bearing)>0.09 -> { robot.driveVelocity(0f,(-bearing*2.8).toFloat().coerceIn(-1.2f,1.2f));stable=0 }
+                relative.forward>stopMm+8 -> {
+                    check(!navigationWorld.pathBlocked(robot.telemetry!!,now,80.0)) { "Approach blocked by an observed obstacle" }
+                    val speed=((relative.forward-stopMm)*1.3).toFloat().coerceIn(20f,75f)
+                    robot.driveVelocity(speed,(-bearing*2.2).toFloat());stable=0
+                }
+                else -> { robot.stop();if(pose.at!=stableFrame) { stable++;stableFrame=pose.at } }
             }
             delay(70)
         }
@@ -127,7 +137,7 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
             vocal(VoiceIntent.EFFORT,Mood.CURIOUS)
             check(liftTo(60f)) { "Lift did not rise" }
             val after=cubeAfter(id,SystemClock.elapsedRealtime())
-            if(after!=null && after.robotPoint(center=true)?.let { raised -> atLift.robotPoint(center=true)?.let { raised.height-it.height>8 } }==true || robot.telemetry!!.flags and 2!=0) {
+            if(after!=null && after.robotPoint(center=true)?.let { raised -> atLift.robotPoint(center=true)?.let { raised.height-it.height>8 } }==true) {
                 confirmGrasp(id)
                 return
             }
@@ -246,10 +256,54 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
         CubeTrick.STACK -> {
             check(ids.size>=2) { "Connect two cubes" }
             val second=robot.cubeVision?.poses?.firstOrNull { it.cubeId!=first && freshCube(it.cubeId)!=null }?.cubeId ?: error("Show both learned cubes")
-            pickup();check(liftTo(82f));approachCube(second,85.0);driveDistance(15f)
-            check(liftTo(72f));driveDistance(-25f);check(liftTo(32f));delay(350)
-            val top=freshCube(first);val bottom=freshCube(second)
-            check(top!=null && bottom!=null && top.robotPoint(center=true)?.let { t -> bottom.robotPoint(center=true)?.let { t.height-it.height>25 } }==true && abs(top.rightMm-bottom.rightMm)<25) { "Stack not visually confirmed" }
+            pickup()
+            val carried=freshCube(first)?.robotPoint(center=true) ?: error("Show the carried cube before stacking")
+            val base=freshCube(second)?.robotPoint(center=true) ?: error("Base cube geometry unavailable")
+            val lift=robot.telemetry?.liftHeight ?: error("Lift position unavailable")
+            // Measure the grasp offset instead of assuming where a cube sits on the forks.
+            val releaseHeight=lift+base.height+44.0-carried.height
+            check(releaseHeight in 32.0..80.0) { "This stack is beyond the measured lift range" }
+            check(liftTo((releaseHeight+12).toFloat())) { "Couldn't raise the cube above the base" }
+            approachCube(second,100.0)
+            val token=actionEpoch
+            val deadline=SystemClock.elapsedRealtime()+5000
+            var aligned=0
+            var lastFrame=0L
+            try {
+                while(aligned<3) {
+                    if(!owns(token,ControlOwner.ACTIVITY)) throw CancellationException("Control changed")
+                    check(robot.telemetryFresh && robot.telemetry?.blocked==false) { "Stack approach interrupted" }
+                    check(SystemClock.elapsedRealtime()<deadline) { "Stack alignment timed out" }
+                    val top=freshCube(first) ?: error("Carried cube lost during alignment")
+                    val bottom=freshCube(second) ?: error("Base cube lost during alignment")
+                    val t=top.robotPoint(center=true) ?: error("Carried cube pose unavailable")
+                    val b=bottom.robotPoint(center=true) ?: error("Base cube pose unavailable")
+                    val forward=b.forward-t.forward;val right=b.right-t.right
+                    check(forward> -8 && abs(right)<40) { "Stack alignment exceeded its correction range" }
+                    if(abs(forward)<=6 && abs(right)<=6) {
+                        robot.stop()
+                        if(bottom.at!=lastFrame) { aligned++;lastFrame=bottom.at }
+                    } else {
+                        aligned=0
+                        val yaw=(-atan2(right,b.forward)*2.5).toFloat().coerceIn(-.65f,.65f)
+                        robot.driveVelocity(if(abs(right)>10) 0f else (forward*.8).toFloat().coerceIn(0f,20f),yaw)
+                    }
+                    delay(65)
+                }
+            } finally { if(owns(token,ControlOwner.ACTIVITY)) robot.stop() }
+            check(liftTo(releaseHeight.toFloat())) { "Couldn't lower the cube onto the base" }
+            driveDistance(-25f);check(liftTo(32f))
+            val verificationAfter=SystemClock.elapsedRealtime()
+            var stable=0;var seen=0L
+            check(waitUntil(2500) {
+                val top=freshCube(first);val bottom=freshCube(second)
+                val t=top?.robotPoint(center=true);val b=bottom?.robotPoint(center=true)
+                if(top!=null && bottom!=null && t!=null && b!=null && top.at>verificationAfter && bottom.at>verificationAfter &&
+                    t.height-b.height in 34.0..54.0 && hypot(t.right-b.right,t.forward-b.forward)<14) {
+                    if(top.at!=seen) { stable++;seen=top.at }
+                } else stable=0
+                stable>=3
+            }) { "Stack not confirmed across fresh camera frames" }
             confirmRelease(first)
         }
     }

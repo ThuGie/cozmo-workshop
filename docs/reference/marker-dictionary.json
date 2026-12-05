@@ -1,0 +1,45 @@
+{
+  "reference": "Cozmo 3.6.6 native functional marker descriptors",
+  "sourceSha256": "00e15430aaa1e6c549454aacaaf7a0a5b76a5b0c79254aebc8bfb395c8cc8bca",
+  "format": "CMRK v1; LE u16 version/count; entries u8 markerType/u8 quarterTurns/u16 label + 1024 row-major grayscale probes",
+  "probeFractionalBits": 15,
+  "probeFirst": 7149,
+  "probeLast": 25619,
+  "grid": 32,
+  "records": 598,
+  "cubeTypes": {
+    "1": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "2": [
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "3": [
+      16,
+      17,
+      18,
+      19,
+      20,
+      21
+    ]
+  },
+  "chargerMarkerType": 2,
+  "dictionarySha256": "868d0ce85eec346be12f4419d6e92512d82f12ab9bc5a2922f36be3bdd4aa761",
+  "evidence": "configuration/native-data-derived; physical recognition acceptance pending",
+  "chargerGeometry": {
+    "width_mm": 27,
+    "height_mm": 20,
+    "evidence": "configuration/native-data-derived: Charger(ObjectType) at 0xbd5bb8 passes Point2f(27,20) to ObservableObject::AddMarker; literal at 0x51d850",
+    "physicalValidation": "pending"
+  }
+}

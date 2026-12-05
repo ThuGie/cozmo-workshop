@@ -14,20 +14,26 @@ internal data class HandObservation(val x: Float, val y: Float, val span: Float,
 /** CPU-only bundled model; no phone camera, network or cloud service is used. */
 internal class HandVision(private val context: Context): AutoCloseable {
     private var model: HandLandmarker? = null
-    private var failed = false
+    private var retryAt = 0L
+    private var videoTimestamp=0L
+    @Volatile var available=false;private set
     var status = "Loading hand vision"; private set
     fun scan(bitmap: Bitmap, at: Long): List<HandObservation> {
-        if(failed) return emptyList()
+        if(android.os.SystemClock.elapsedRealtime()<retryAt) { available=false;return emptyList() }
         return try {
             val detector = model ?: HandLandmarker.createFromOptions(context,
                 HandLandmarker.HandLandmarkerOptions.builder()
                     .setBaseOptions(BaseOptions.builder().setModelAssetPath("vision/hand_landmarker.task").build())
-                    .setRunningMode(RunningMode.IMAGE).setNumHands(2)
-                    .setMinHandDetectionConfidence(0.35f).setMinHandPresenceConfidence(0.35f).build()).also { model=it }
+                    .setRunningMode(RunningMode.VIDEO).setNumHands(2)
+                    .setMinHandDetectionConfidence(0.3f).setMinHandPresenceConfidence(0.35f).setMinTrackingConfidence(0.35f).build()).also { model=it }
             // MPImage owns its bitmap and releases it on close. Keep the shared camera frame intact.
             val image=BitmapImageBuilder(bitmap.copy(Bitmap.Config.ARGB_8888,false)).build()
-            val result=try { detector.detect(image) } finally { image.close() }
-            status="Hand vision ready"
+            // Pose interpolation may give adjacent images the same host millisecond.
+            // MediaPipe still needs a strictly increasing internal video clock.
+            videoTimestamp=maxOf(at,videoTimestamp+1)
+            val result=try { detector.detectForVideo(image,videoTimestamp) } finally { image.close() }
+            available=true
+            status="Hand tracking ready · ${result.landmarks().size} seen"
             result.landmarks().mapNotNull { points ->
                 if(points.size!=21) return@mapNotNull null
                 fun distance(a: Int,b: Int)=hypot(points[a].x()-points[b].x(),points[a].y()-points[b].y())
@@ -45,10 +51,16 @@ internal class HandVision(private val context: Context): AutoCloseable {
                 HandObservation((minX+maxX)/2,(minY+maxY)/2,max(maxX-minX,maxY-minY),gesture,at)
             }
         } catch(failure: Exception) {
-            status="Hand vision unavailable: ${failure.javaClass.simpleName}"; failed=true;emptyList()
+            available=false
+            status="Hand vision retrying: ${failure.javaClass.simpleName}"
+            android.util.Log.w("CozmoVision",status,failure)
+            runCatching { model?.close() };model=null;videoTimestamp=0L
+            retryAt=android.os.SystemClock.elapsedRealtime()+5000
+            emptyList()
         } catch(failure: LinkageError) {
-            status="Hand vision unavailable on this device"; failed=true;emptyList()
+            available=false
+            status="Hand vision unavailable on this device";retryAt=Long.MAX_VALUE;emptyList()
         }
     }
-    override fun close() { model?.close();model=null }
+    override fun close() { available=false;model?.close();model=null }
 }

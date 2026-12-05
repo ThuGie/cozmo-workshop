@@ -7,7 +7,7 @@ internal data class WorldSnapshot(
     val pickedUp: Boolean = false, val unsafe: Boolean = false,
     val charging: Boolean = false, val onCharger: Boolean = false,
     val faces: Int = 0, val familiar: String? = null, val cubes: Int = 0,
-    val tapAt: Long = 0, val trackedCube: Boolean = false, val social: Float = 0f, val excitement: Float = 0f, val hand: Boolean = false, val unidentified: Boolean = false, val rememberedCube: Boolean = false, val carryingCube: Boolean = false, val bored: Boolean = false, val pet: PetKind? = null, val movingCube: Boolean=false, val nearbyMotion: Boolean=false
+    val tapAt: Long = 0, val trackedCube: Boolean = false, val social: Float = 0f, val excitement: Float = 0f, val hand: Boolean = false, val unidentified: Boolean = false, val rememberedCube: Boolean = false, val carryingCube: Boolean = false, val bored: Boolean = false, val pet: PetKind? = null, val movingCube: Boolean=false, val nearbyMotion: Boolean=false, val navigationReady: Boolean=false
 ) {
     val fresh get() = connected && telemetryAt > 0 && now - telemetryAt in 0..299
     val safe get() = fresh && !unsafe && !pickedUp
@@ -27,14 +27,19 @@ internal class BehaviorPolicy {
     private val deferredUntil = mutableMapOf<Behavior, Long>()
     fun reconsider(behavior: Behavior) { last.remove(behavior) }
     fun defer(behavior: Behavior, until: Long) { deferredUntil[behavior]=until }
+    var explanation="Waiting for a session";private set
     private var lastTap = 0L
     private var previous: Behavior? = null
     fun select(world: WorldSnapshot, needs: Needs, movement: Boolean): Behavior? {
-        if (!world.safe) return null
+        if(!world.safe) {
+            explanation=when { !world.connected->"Disconnected";!world.fresh->"Robot state is stale";world.pickedUp->"Picked up";else->"Safety sensor active" }
+            return null
+        }
         val candidates = mutableListOf<Pair<Behavior, Int>>()
+        val moving=movement && world.navigationReady
         if (world.charging || world.onCharger) candidates += Behavior.CHARGE to 100
         else if(world.carryingCube) {
-            if(movement) candidates += Behavior.PLACE_CUBE to 120
+            if(moving) candidates += Behavior.PLACE_CUBE to 120
             candidates += Behavior.LOOK to 20
         } else {
             if (world.unidentified) candidates += Behavior.IDENTIFY to 65
@@ -43,20 +48,31 @@ internal class BehaviorPolicy {
             if (world.hand) candidates += Behavior.HAND to 110
             if (world.faces > 0) candidates += Behavior.GREET to (70 + (world.social*10).toInt())
             if (world.tapAt > lastTap && world.now - world.tapAt in 0..1000) candidates += Behavior.TAP to 95
-            if(world.rememberedCube && !world.trackedCube && movement) candidates += Behavior.SEEK_CUBE to 30
-            if(world.movingCube && world.trackedCube && movement && needs.energy>25 && needs.tune>27) candidates += Behavior.POUNCE to 57
+            if(world.rememberedCube && !world.trackedCube && moving) candidates += Behavior.SEEK_CUBE to 30
+            if(world.movingCube && world.trackedCube && moving && needs.energy>25 && needs.tune>27) candidates += Behavior.POUNCE to 57
             if (world.trackedCube) candidates += Behavior.CUBE to 35
-            if (world.trackedCube && movement && needs.energy > 21 && needs.tune > 27) candidates += Behavior.CUBE_PLAY to (32 + (world.excitement*10).toInt())
+            if (world.trackedCube && moving && needs.energy > 21 && needs.tune > 27) candidates += Behavior.CUBE_PLAY to (32 + (world.excitement*10).toInt())
             if(world.bored && needs.energy>25) candidates += Behavior.BORED to 26
             if (needs.energy>25) candidates += Behavior.STRETCH to 28
             if (needs.play > 50 && needs.energy > 40) candidates += Behavior.SONG to 21
             candidates += Behavior.INVITE to if (needs.play < 60) 40 else 22
             if (needs.energy < 25 || needs.tune < 15) candidates += Behavior.REST to 80
-            else if (movement) candidates += Behavior.EXPLORE to 25
+            else if (moving) candidates += Behavior.EXPLORE to 25
             candidates += Behavior.LOOK to 20
         }
-        val selected = candidates.filter { (b, _) -> world.now >= (deferredUntil[b] ?: 0L) && (last[b]?.let { world.now - it >= b.cooldown } ?: true) }
-            .maxByOrNull { (b, score) -> score - if (b == previous) 15 else 0 }?.first ?: return null
+        val available=candidates.filter { (b,_) -> world.now>=(deferredUntil[b] ?: 0L) &&
+            (last[b]?.let { world.now-it>=b.cooldown } ?: true) }
+        val ranked=available.map { (b,score) -> b to (score-if(b==previous) 15 else 0) }.sortedByDescending { it.second }
+        val selected=ranked.firstOrNull()?.first
+        val limits=buildList {
+            if(!movement) add("Movement disabled")
+            else if(!world.navigationReady) add("Navigation waiting for calibrated vision")
+            if(world.cubes==0) add("No cubes connected")
+            else if(!world.trackedCube) add("${world.cubes} cubes on radio; no fresh cube pose")
+        }
+        explanation=(if(selected==null) "Waiting for activity cooldowns" else "${selected.title}: ${ranked.take(3).joinToString { "${it.first.title} ${it.second}" }}")+
+            if(limits.isEmpty()) "" else ". "+limits.joinToString("; ")
+        if(selected==null) return null
         last[selected] = world.now
         if (selected == Behavior.TAP) lastTap = world.tapAt
         previous = selected

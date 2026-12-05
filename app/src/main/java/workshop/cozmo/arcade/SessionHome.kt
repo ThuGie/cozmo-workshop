@@ -40,7 +40,7 @@ internal fun SessionHome(session: RobotSession,onConnect: () -> Unit={}) {
                     Text("Allow Freeplay movement", Modifier.weight(1f))
                     Switch(movement,session::allowFreeplayMovement)
                 }
-                Text("Use a clear, level floor. Wave toward Cozmo's camera to play. He identifies nearby cubes by flashing their lights, then approaches and plays with them.")
+                Text("Use a clear, level floor. Wave toward Cozmo's camera to play. He recognizes the printed faces of his original cubes, then approaches and plays with them.")
                 Button(enabled = ready, onClick = { if (session.autonomous) session.pause() else session.resume(movement) }) {
                     Text(if (session.autonomous) "Pause Freeplay" else "Resume Freeplay")
                 }
@@ -49,9 +49,9 @@ internal fun SessionHome(session: RobotSession,onConnect: () -> Unit={}) {
                     Switch(session.returnHomeToRest,session::enableReturnHomeToRest)
                 }
                 Text(session.home.status)
-                OutlinedButton(enabled=ready && !session.busy && session.home.available(session.navigationWorld),
+                OutlinedButton(enabled=ready && !session.busy && (session.home.available(session.navigationWorld) || session.home.visuallyCalibrated),
                     onClick=session::findHome) { Text("Find home") }
-                Text("Returns to the charger remembered this session. Keep the charger fixed; picking Cozmo up clears home. ")
+                Text("Finds a remembered dock or reacquires its calibrated sticker. Keep the charger fixed during docking. ")
                 OutlinedButton(enabled = ready, onClick = session::sleep) { Text("Go to sleep") }
                 session.invitation?.let { invitation ->
                     Surface(color=MaterialTheme.colorScheme.secondaryContainer,shape=androidx.compose.foundation.shape.RoundedCornerShape(16.dp)) {
@@ -91,7 +91,7 @@ internal fun SessionHome(session: RobotSession,onConnect: () -> Unit={}) {
                 OutlinedButton(onClick = { session.pause("Cube setup"); setup = !setup }) { Text("Cube setup") }
                 if (setup) {
                     CameraPanel(session.robot)
-                    Text("Center one printed cube face in view. Measure the square marker's outer width in millimeters, then save it for the matching cube. Teach each face for tracking from different directions.")
+                    Text("Original cube faces are recognized automatically. Use this optional fallback for replacement markers. Center one printed face in view. Measure the square marker's outer width in millimeters, then save it for the matching cube. Teach each face for tracking from different directions.")
                     Text("Camera calibration: ${if (session.robot.cameraCalibration != null) "read from Cozmo" else "waiting for robot"}")
                     OutlinedTextField(markerWidth, { markerWidth = it.take(5) }, label = { Text("Marker width in mm") })
                     session.robot.cubeIds.forEach { id ->
@@ -111,6 +111,7 @@ internal fun SessionHome(session: RobotSession,onConnect: () -> Unit={}) {
                 if(session.care.sparks==0) Text("Freeplay invitations are always free, even without Sparks.")
                 Text("Play together",style=MaterialTheme.typography.titleLarge)
                 ActivityRow("Fist bump","A gentle bump for a tiny friend.",ready && !session.busy && session.care.sparks>0) { session.fistBump() }
+                ActivityRow("Fire truck","A tiny siren and flashing cube lights.",ready && !session.busy && session.care.sparks>0) { session.fireTruck() }
                 ActivityRow("Peekaboo","Hide your face, then make an entrance.",ready && !session.busy && session.care.sparks>0) { session.peekaboo() }
                 ActivityRow("Guard dog","Can you sneak his cube away?",ready && !session.busy && session.care.sparks>0 && session.robot.cubeIds.isNotEmpty()) { session.guardDog() }
                 ActivityRow("Pounce on motion","Slide a cube and watch him make his move.",ready && !session.busy && session.care.sparks>0 && session.robot.cubeIds.isNotEmpty()) { session.pounceOnMotion() }
@@ -145,11 +146,7 @@ internal fun SessionHome(session: RobotSession,onConnect: () -> Unit={}) {
         Text(if(session.robot.connected) "${session.robot.cubeIds.size} cubes connected · ${state?.voltage?.let { "%.2f V".format(it) } ?: "Battery reading pending"}"
             else "Your saved needs and progress are on this phone.",style=MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = { diagnostics = !diagnostics }) { Text(if (diagnostics) "Hide activity log" else "Show activity log") }
-        if (diagnostics) {
-            Text(session.robot.visionStatus,style=MaterialTheme.typography.bodySmall)
-            Text(session.robot.handVisionStatus,style=MaterialTheme.typography.bodySmall)
-            session.traces.take(25).forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-        }
+        if(diagnostics) SessionDiagnostics(session)
         Spacer(Modifier.height(20.dp))
     }
 }

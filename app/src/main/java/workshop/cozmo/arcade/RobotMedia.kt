@@ -148,6 +148,14 @@ internal enum class SoundCue(val title: String, val mood: Mood) {
     }, System.nanoTime().toInt())
 }
 internal class CameraAssembler {
+    var lastFrameTimestamp=0L;private set
+    var frameArrivedAt=0L;private set
+    var nativeWidth=0;private set
+    var nativeHeight=0;private set
+    var color=false;private set
+    private var completed: Int?=null
+    private var frameEncoding=0
+    private var frameResolution=0
     private var frame = 0
     private var next = 0
     private var count = 0
@@ -156,7 +164,7 @@ internal class CameraAssembler {
     fun append(payload: ByteArray): Bitmap? {
         if (payload.size < 20) return null
         val header = payload.reader()
-        header.position(4)
+        val timestamp=header.int.toLong() and 0xffffffffL
         val id = header.int
         header.int
         val encoding = header.u8()
@@ -166,14 +174,18 @@ internal class CameraAssembler {
         header.short
         val length = header.u16()
         if ((total != 0 && index >= total) || length != header.remaining() || resolution != 4) return null
+        if(index==0 && completed?.let { (id-it).toInt()<=0 }==true) return null
         if (index == 0) {
+            lastFrameTimestamp=timestamp
+            frameArrivedAt=android.os.SystemClock.elapsedRealtime()
+            frameEncoding=encoding;frameResolution=resolution
             frame = id
             count = total
             next = 0
             bytes.reset()
         }
         // Some firmware reports the chunk count only in the final chunk.
-        if (id != frame || index != next || count != 0 && total != 0 && count != total ||
+        if (id != frame || timestamp!=lastFrameTimestamp || encoding!=frameEncoding || resolution!=frameResolution || index != next || count != 0 && total != 0 && count != total ||
             bytes.size() + length > 320 * 240 * 3) return null
         if (total > 0) count = total
         bytes.write(payload, 20, length)
@@ -186,6 +198,8 @@ internal class CameraAssembler {
             else -> return null
         }
         val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
+        completed=id;nativeWidth=bitmap.width;nativeHeight=bitmap.height
+        color=when(encoding) { 5->false;6,7->true;else->data.firstOrNull()?.toInt()!=0 }
         return if (bitmap.width == 160 && bitmap.height == 240) Bitmap.createScaledBitmap(bitmap, 320, 240, true)
         else bitmap
     }

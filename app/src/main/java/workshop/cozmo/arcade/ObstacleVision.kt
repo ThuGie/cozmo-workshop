@@ -21,12 +21,14 @@ internal class ObstacleVision: AutoCloseable {
         fun length()=sqrt(dot(this))
         fun unit()=this*(1/length().coerceAtLeast(1e-9))
     }
+    @Volatile var available=false;private set
+    @Volatile var ground: List<GroundRegion> = emptyList();private set
     private var anchor: Mat?=null
     private var anchorPose: CameraRobotPose?=null
     private var anchorAt=0L
     @Volatile private var resetPending=true
     fun invalidate() { resetPending=true }
-    private fun reset() { anchor?.release();anchor=null;anchorPose=null;anchorAt=0 }
+    private fun reset() { anchor?.release();anchor=null;anchorPose=null;anchorAt=0;available=false;ground=emptyList() }
     private fun replace(gray: Mat,pose: CameraRobotPose,at: Long) {
         anchor?.release();anchor=gray.clone();anchorPose=pose;anchorAt=at
     }
@@ -49,7 +51,9 @@ internal class ObstacleVision: AutoCloseable {
     }
     fun scan(bitmap: Bitmap,calibration: CameraCalibration?,pose: CameraRobotPose?,at: Long): List<VisualObstacle> {
         if(resetPending) { resetPending=false;reset() }
+        ground=emptyList();available=false
         if(calibration==null || pose==null || abs(at-pose.at)>150 || !OpenCVLoader.initLocal()) return emptyList()
+        available=true
         val rgba=Mat();val gray=Mat()
         try {
             Utils.bitmapToMat(bitmap,rgba);Imgproc.cvtColor(rgba,gray,Imgproc.COLOR_RGBA2GRAY)
@@ -77,6 +81,7 @@ internal class ObstacleVision: AutoCloseable {
                 val c=calibration.forImage(bitmap.width,bitmap.height)
                 val raysA=rays(source,c,before);val raysB=rays(target,c,pose)
                 val samples=mutableListOf<Pair<V,Double>>()
+                val groundSamples=mutableListOf<V>()
                 for(i in a.indices) {
                     if(i>=b.size || i>=returned.size || i>=ok.size || i>=reverseOk.size || i>=errors.size || ok[i].toInt()==0 || reverseOk[i].toInt()==0 || errors[i]>15) continue
                     if(hypot(a[i].x-returned[i].x,a[i].y-returned[i].y)>1.0) continue
@@ -90,7 +95,9 @@ internal class ObstacleVision: AutoCloseable {
                     val pointA=originA+u*ta;val pointB=originB+v*tb;val gap=(pointA-pointB).length()
                     if(gap>5) continue
                     val point=(pointA+pointB)*.5
-                    if(point.z !in 16.0..220.0 || hypot(point.x-pose.x,point.y-pose.y)>450) continue
+                    if(hypot(point.x-pose.x,point.y-pose.y)>450) continue
+                    if(point.z in -7.0..10.0 && gap<3) groundSamples+=point
+                    if(point.z !in 16.0..220.0) continue
                     samples+=point to (1-gap/8).coerceIn(0.0,1.0)
                 }
                 val obstacles=samples.groupBy { floor(it.first.x/25).toInt() to floor(it.first.y/25).toInt() }.values.mapNotNull { group ->
@@ -99,6 +106,15 @@ internal class ObstacleVision: AutoCloseable {
                     if(confidence<.75) return@mapNotNull null
                     VisualObstacle(group.map { it.first.x }.average(),group.map { it.first.y }.average(),
                         group.map { it.first.z }.average(),25.0,confidence,at)
+                }
+                if(groundSamples.size>=6) {
+                    val points=MatOfPoint(*groundSamples.map { Point(it.x,it.y) }.toTypedArray())
+                    val hull=MatOfInt()
+                    try {
+                        Imgproc.convexHull(points,hull)
+                        val polygon=hull.toArray().map { groundSamples[it] }.map { MapPoint(it.x,it.y) }
+                        if(polygon.size>=3) ground=listOf(GroundRegion(polygon,.85,at))
+                    } finally { points.release();hull.release() }
                 }
                 replace(gray,pose,at)
                 return obstacles

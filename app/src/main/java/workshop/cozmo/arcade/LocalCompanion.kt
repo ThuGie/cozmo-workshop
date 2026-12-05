@@ -2,6 +2,9 @@ package workshop.cozmo.arcade
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Content
 import com.google.ai.edge.litertlm.Engine
@@ -15,7 +18,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
 
 internal class LocalCompanion(private val context: Context) {
     private val lock = Mutex()
@@ -25,19 +32,55 @@ internal class LocalCompanion(private val context: Context) {
     val ready get() = engine != null
     private val history = ArrayDeque<Pair<String, String>>()
     var replyStatus: String = "Scripted replies"; private set
+    var modelRevision by mutableLongStateOf(0L); private set
+    val download=PersonalityDownload(context,this)
 
     suspend fun importModel(uri: Uri): Unit = withContext(Dispatchers.IO) {
+        val input=context.contentResolver.openInputStream(uri) ?: error("Model file is unavailable")
+        input.use { install(it,null) }
+    }
+
+    internal suspend fun installDownloadedModel(file: File): Unit = withContext(Dispatchers.IO) {
+        require(file.length()==PersonalityDownload.SIZE) { "The download is incomplete. Retry the download." }
+        file.inputStream().use { install(it,PersonalityDownload.SHA256) }
+    }
+
+    private suspend fun install(input: InputStream,expectedHash: String?) {
         lock.withLock {
-            val partial = File(context.filesDir, "companion.part")
+            val partial = File(context.filesDir, "companion-install.litertlm")
             try {
-                val input = context.contentResolver.openInputStream(uri) ?: error("Model file is unavailable")
-                input.use { stream -> partial.outputStream().use { output -> stream.copyTo(output) } }
+                val hash=MessageDigest.getInstance("SHA-256")
+                partial.outputStream().use { output ->
+                    val buffer=ByteArray(256*1024)
+                    while(true) {
+                        currentCoroutineContext().ensureActive()
+                        val count=input.read(buffer)
+                        if(count<0) break
+                        output.write(buffer,0,count);hash.update(buffer,0,count)
+                    }
+                    output.fd.sync()
+                }
                 require(partial.length() >= 1024 * 1024) { "Select a .litertlm model file." }
+                val header=ByteArray(8)
+                partial.inputStream().use { java.io.DataInputStream(it).readFully(header) }
+                require(header.decodeToString()=="LITERTLM") {
+                    "This is not a LiteRT-LM model. Import a .litertlm file."
+                }
+                if(expectedHash!=null) require(hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }==expectedHash) {
+                    "Model integrity check failed. Your existing model is unchanged; retry the download."
+                }
+                currentCoroutineContext().ensureActive()
                 engine?.close()
                 engine = null
-                history.clear()
+                // Validate before replacing a working model. The candidate is closed
+                // before renaming so native runtimes never retain a temporary path.
+                val candidate=Engine(EngineConfig(modelPath=partial.path,maxNumTokens=2048,cacheDir=context.cacheDir.path))
+                try { candidate.initialize() } finally { candidate.close() }
+                currentCoroutineContext().ensureActive()
                 java.nio.file.Files.move(partial.toPath(), model.toPath(),
                     java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                history.clear()
+                modelRevision++
             } finally { partial.delete() }
         }
     }

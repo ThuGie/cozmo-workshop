@@ -617,6 +617,11 @@ private fun Companion(
     var loading by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
     var modelStatus by remember { mutableStateOf(if (local.ready) "On-device replies" else if (local.installed) "Model imported" else "Scripted replies") }
+    LaunchedEffect(local.modelRevision,local.download.state.phase) {
+        prepared=local.ready
+        if(local.ready) modelStatus="On-device replies"
+        else if(local.installed) modelStatus="Model installed · ready to load"
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             loading = true
@@ -626,6 +631,7 @@ private fun Companion(
                 modelStatus = "Model imported"
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { modelStatus = "Could not import that model" }
+            catch (_: LinkageError) { modelStatus = "This phone could not load that model" }
             finally { loading = false }
         }
     }
@@ -642,6 +648,7 @@ private fun Companion(
     var response by remember { mutableStateOf(CompanionReply("Hello, human!", "Happy")) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Title("Companion")
+        PersonalitySetup(local,enabled=!asking && !loading) { picker.launch(arrayOf("*/*")) }
         MoodFace(expression, Modifier.fillMaxWidth().height(140.dp))
         if (live.connected) RobotVolume(volume, onVolume)
         Column {
@@ -754,10 +761,7 @@ private fun Companion(
         if(session.personalityLine.isNotBlank()) Text(session.personalityLine, color=Mint)
         Text("Uses the imported local model to comment on fresh observations and chosen activities during Freeplay.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = !asking && !loading, onClick = { picker.launch(arrayOf("*/*")) }) {
-                Text("Import local model")
-            }
-            if (local.installed && !prepared) OutlinedButton(enabled = !loading, onClick = {
+            if (local.installed && !prepared) OutlinedButton(enabled = !loading && !local.download.state.active, onClick = {
                 scope.launch {
                     loading = true
                     modelStatus = "Loading model…"

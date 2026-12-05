@@ -28,7 +28,7 @@ internal fun WorkshopSettings(session: RobotSession,muted: Boolean,onMute: (Bool
         Text("His own little personality",style=MaterialTheme.typography.titleLarge)
         SettingsToggle("Spontaneous comments","On-device AI reacts to what he sees and chooses to do.",session.personalityEnabled,session::enablePersonality)
         Text(session.personalityStatus,style=MaterialTheme.typography.bodyMedium)
-        OutlinedButton(onClick=onPersonality) { Text(if(session.companion.installed) "Chat & model settings" else "Import a personality model") }
+        OutlinedButton(onClick=onPersonality) { Text(if(session.companion.installed) "Chat & model settings" else "Set up personality") }
         HorizontalDivider()
         Text("Connection & home",style=MaterialTheme.typography.titleLarge)
         Text(session.home.status)

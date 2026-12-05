@@ -191,10 +191,11 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
         }
     }
     private fun label(bitmap: Bitmap,at: Long,token: Long) {
-        if(labeler==null || labelling || at-labelTime<1300 || token!=generation || closed) return
+        val client=labeler ?: return
+        if(labelling || at-labelTime<1300 || token!=generation || closed) return
         labelTime=at;labelling=true
         runCatching {
-            labeler.value.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { predictions ->
+            client.value.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener { predictions ->
                 synchronized(lock) {
                     if(!closed && token==generation) {
                         labels=predictions.take(3).map { it.text }

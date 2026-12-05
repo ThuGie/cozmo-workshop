@@ -88,6 +88,7 @@ internal object ProceduralEyes {
             VoiceIntent.DIZZY -> eye.copy(centerX=cos(progress*PI*5).toFloat()*3,centerY=sin(progress*PI*5).toFloat()*3,angle=side*progress*18)
             VoiceIntent.HICCUP -> eye.copy(scaleY=.6f+.5f*pulse,centerY=-3*pulse)
             VoiceIntent.SNEEZE -> eye.copy(scaleY=if(progress<.7f) .9f-progress else .08f+.9f*(progress-.7f)/.3f,centerY=if(progress<.7f) -progress else 2f)
+            VoiceIntent.FIRETRUCK -> eye.copy(scaleY=.85f+.2f*pulse,centerX=side*sin(seconds*8)*1.5f,lowerLidY=.16f)
             VoiceIntent.DOG -> eye.copy(scaleY=.95f+.2f*pulse,scaleX=.9f,lowerLidY=.1f*pulse)
         }
         return base.copy(left=shape(base.left,-1f),right=shape(base.right,1f),

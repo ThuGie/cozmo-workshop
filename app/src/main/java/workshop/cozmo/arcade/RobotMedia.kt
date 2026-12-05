@@ -173,7 +173,7 @@ internal class CameraAssembler {
         val index = header.u8()
         header.short
         val length = header.u16()
-        if ((total != 0 && index >= total) || length != header.remaining() || resolution != 4) return null
+        if ((total != 0 && index >= total) || length != header.remaining() || index==0 && resolution != 4) return null
         if(index==0 && completed?.let { (id-it).toInt()<=0 }==true) return null
         if (index == 0) {
             lastFrameTimestamp=timestamp
@@ -185,21 +185,21 @@ internal class CameraAssembler {
             bytes.reset()
         }
         // Some firmware reports the chunk count only in the final chunk.
-        if (id != frame || timestamp!=lastFrameTimestamp || encoding!=frameEncoding || resolution!=frameResolution || index != next || count != 0 && total != 0 && count != total ||
+        if (id != frame || index != next || count != 0 && total != 0 && count != total ||
             bytes.size() + length > 320 * 240 * 3) return null
         if (total > 0) count = total
         bytes.write(payload, 20, length)
         next++
         if (count == 0 || next != count) return null
         val data = bytes.toByteArray()
-        val jpeg = when (encoding) {
+        val jpeg = when (frameEncoding) {
             5, 6, 7 -> data
             8, 9 -> minimizedJpeg(data) ?: return null
             else -> return null
         }
         val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
         completed=id;nativeWidth=bitmap.width;nativeHeight=bitmap.height
-        color=when(encoding) { 5->false;6,7->true;else->data.firstOrNull()?.toInt()!=0 }
+        color=when(frameEncoding) { 5->false;6,7->true;else->data.firstOrNull()?.toInt()!=0 }
         return if (bitmap.width == 160 && bitmap.height == 240) Bitmap.createScaledBitmap(bitmap, 320, 240, true)
         else bitmap
     }

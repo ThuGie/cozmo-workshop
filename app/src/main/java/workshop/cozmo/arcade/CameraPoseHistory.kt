@@ -16,7 +16,8 @@ internal class CameraPoseHistory {
         frame=current
         val previous=samples.peekLast()
         if(previous!=null && delta(tick,previous.tick)<=0) return
-        samples.addLast(Sample(tick,CameraRobotPose(state.x,state.y,state.heading,state.headAngle,state.pitch,at),abs(state.leftWheel)<3 && abs(state.rightWheel)<3))
+        samples.addLast(Sample(tick,CameraRobotPose(state.x,state.y,state.heading,state.headAngle,state.pitch,at),!state.pickedUp && !state.falling && !state.unsafe && abs(state.leftWheel)<3 && abs(state.rightWheel)<3 &&
+            abs(state.gyroX)<.1f && abs(state.gyroY)<.1f && abs(state.gyroZ)<.1f))
         while(samples.size>96 || samples.peekFirst()?.let { at-it.pose.at>3000 }==true) samples.removeFirst()
     }
     fun at(tick: Long): CameraRobotPose? {

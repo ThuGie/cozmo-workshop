@@ -248,6 +248,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         lastShake=now; care.apply("DizzySoft"); emotions.event("ReactToUnexpectedMovement"); vocal(VoiceIntent.DIZZY,Mood.SURPRISED)
                     }
                 }
+                if(state!=null && (state.charging!=previousState?.charging || state.onCharger!=previousState?.onCharger)) robot.restoreBackpack()
                 previousState = state
                 if(wakePending && !robot.connected && !robot.connecting) {
                     wakePending=false;wakeStage=WakeStage.FAILED;activity=robot.status

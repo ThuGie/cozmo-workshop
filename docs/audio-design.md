@@ -46,3 +46,6 @@ All 39 original singing IDs have replacement scores. Ten existing arrangements r
 ## Current source timing changes
 
 The library now has 41 intents including an independently synthesized Fire Truck siren. Greeting, invitation, boredom and yawning/rest have distinct head/lift/gaze timelines. Transport calls the timeline start callback when dispatching the first 744-sample frame; synthesis completion no longer starts the expression clock. Firmware buffering and real speaker latency remain unmeasured. Equal-priority interruption and higher-priority rejection retain their existing rules. Offline speech synthesis is serialized so simultaneous name/chat requests cannot consume each other's completion callbacks.
+
+
+The current source also varies yawn, sigh, giggle, laugh and snore durations across the measured reference-family ranges, with independently synthesized syllable articulation. This changes neither the preserved song arrangements nor the native companding formula. The same reaction clock now drives backpack-light cues through the documented five-color 0x98 packet, and restores charger/status lighting after a reaction or cancellation. These new variants and lights remain uncompiled and unobserved on hardware.

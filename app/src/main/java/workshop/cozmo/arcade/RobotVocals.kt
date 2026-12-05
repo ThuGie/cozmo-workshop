@@ -50,7 +50,17 @@ internal fun vocalize(intent: VoiceIntent, seed: Int): List<ByteArray> {
     }
     val random = Random(seed)
     val variation = 0.94 + random.nextDouble() * 0.12
-    val duration = intent.duration * variation
+    // These five duration ranges come from measured reference-family recordings;
+    // synthesis and articulation remain independently authored replacements.
+    val duration = when(intent) {
+        VoiceIntent.YAWN->random.nextDouble(3.13,3.18)
+        VoiceIntent.SIGH->random.nextDouble(.89,1.77)
+        VoiceIntent.GIGGLE->random.nextDouble(.43,1.33)
+        VoiceIntent.LAUGH->random.nextDouble(.43,.82)
+        VoiceIntent.SNORE->random.nextDouble(.51,2.60)
+        else->intent.duration*variation
+    }
+    val articulation=DoubleArray(intent.syllables) { random.nextDouble(.78,1.18) }
     // Authored vowel articulation and melodic syllables give each intent its
     // own cadence instead of repeating one oscillator contour at new pitches.
     val vowels=when(intent) {
@@ -148,7 +158,7 @@ internal fun vocalize(intent: VoiceIntent, seed: Int): List<ByteArray> {
             VoiceIntent.LOW_BATTERY -> 1.2-progress*.55
             else -> 1.0 + 0.22 * sin(progress * PI * 2)
         }
-        val pitch = intent.pitch * variation * melody[syllable % melody.size] * contour * (1 + 0.025 * sin(t * 40))
+        val pitch = intent.pitch * variation * articulation[syllable] * melody[syllable % melody.size] * contour * (1 + 0.025 * sin(t * 40))
         phase += 2 * PI * pitch / rate
         val vowel=formants[vowels[syllable % vowels.size]]
         val f1=vowel.first+50*sin(local*PI)

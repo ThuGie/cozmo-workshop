@@ -5,7 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 
 internal data class ReactionBeat(val atMs: Long,val head: Float?=null,val lift: Float?=null,
-    val gaze: Float?=null,val light: Int?=null)
+    val gaze: Float?=null,val light: Int?=null,val backpack: Int?=null)
 internal data class ReactionPerformance(val voice: VoiceIntent,val mood: Mood,val beats: List<ReactionBeat>)
 
 /** Authored replacements: one monotonic clock, no wheel movement, cancellable ownership. */
@@ -69,9 +69,13 @@ internal suspend fun RobotSession.performReaction(performance: ReactionPerforman
             }
             beat.gaze?.let { faceAt(performance.mood,it,duration=350) }
             beat.light?.let { color -> robot.cubeIds.indices.forEach { robot.lightCube(it,color) } }
+            (beat.backpack ?: beat.light)?.let(robot::backpack)
         }
         awaitVoiceFinish()
     } finally {
-        if(owns(token,owner)) robot.cubeIds.indices.forEach { robot.lightCube(it,0) }
+        if(owns(token,owner)) {
+            robot.cubeIds.indices.forEach { robot.lightCube(it,0) }
+            robot.restoreBackpack()
+        }
     }
 }

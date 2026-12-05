@@ -287,6 +287,7 @@ internal class LiveRobot(
         generatedSound.getAndSet(null)?.cancel()
         audio.set(null)
         stop()
+        restoreBackpack()
     }
 
     fun stop() {
@@ -383,6 +384,15 @@ internal class LiveRobot(
         }
     }
 
+    fun backpack(rgb: Int) {
+        if(!connected) return
+        val color=((rgb shr 8) and 0xf800) or ((rgb shr 5) and 0x07e0) or ((rgb shr 3) and 31)
+        val packet=little(10)
+        repeat(5) { packet.putShort(color.toShort()) }
+        offer(0x98,packet.array())
+    }
+    fun restoreBackpack() = backpack(if(telemetry?.charging==true) 0x20b050 else if(telemetry?.onCharger==true) 0x206030 else 0)
+
     fun lightCube(index: Int, rgb: Int) {
         val objectId = cubeIds.getOrNull(index) ?: return
         if (colors.put(objectId, rgb) == rgb) return
@@ -394,7 +404,7 @@ internal class LiveRobot(
     }
 
     private fun offer(id: Int, data: ByteArray = byteArrayOf()) {
-        if (id in setOf(0x97,0x36,0x37)) commands.removeIf { it.id == id }
+        if (id in setOf(0x97,0x98,0x36,0x37)) commands.removeIf { it.id == id }
         if (commands.size < 60) commands.add(Command(id, data))
     }
 

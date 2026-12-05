@@ -234,6 +234,7 @@ internal class LocalWorld {
             }
         }
     }
+    var pathBlockReason="No measured blocker";private set
     fun pathBlocked(robot: Telemetry,now: Long,distance: Double=140.0,target: CubePose?=null): Boolean {
         val position=correction.point(robot.x.toDouble(),robot.y.toDouble())
         val heading=robot.heading+correction.rotation
@@ -245,8 +246,11 @@ internal class LocalWorld {
             // Intentional cube contact may ignore only that fresh cube's footprint,
             // not a corridor beyond it, a neighboring object or a taller obstacle.
             val belongsToTarget=targetCenter!=null && targetHeight!=null &&
-                hypot(it.x-targetCenter.x,it.y-targetCenter.y)<=28 && it.height<=targetHeight+28
-            !belongsToTarget && !carriedObstacle(it,now) && now-it.at in 0..8000 && x*c+y*s in 0.0..distance && kotlin.math.abs(x*s-y*c)<it.radius+30
+                hypot(it.x-targetCenter.x,it.y-targetCenter.y)<=36 && it.height<=targetHeight+28
+            val blocked=!belongsToTarget && !carriedObstacle(it,now) && now-it.at in 0..8000 && x*c+y*s in 0.0..distance && kotlin.math.abs(x*s-y*c)<it.radius+30
+            if(blocked) pathBlockReason="obstacle forward=${(x*c+y*s).toInt()} mm, side=${(x*s-y*c).toInt()} mm, height=${it.height.toInt()} mm"+
+                (targetCenter?.let { target -> "; distance from target center=${hypot(it.x-target.x,it.y-target.y).toInt()} mm" } ?: "")
+            blocked
         }
     }
     private data class SearchView(val point: MapPoint,val heading: Double,val at: Long)

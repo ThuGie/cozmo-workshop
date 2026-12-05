@@ -706,7 +706,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         worldModel.observeGround(seen.ground,SystemClock.elapsedRealtime())
                         if(worldModel.pathBlocked(state,SystemClock.elapsedRealtime())) {
                             worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
-                            trace("Camera obstacle observations blocked this route")
+                            trace("Route blocked: ${worldModel.pathBlockReason}")
                             break
                         }
                         if(robot.cubeVision?.poses?.any { it.cubeId!=heldCubeId && freshCube(it.cubeId)!=null }==true) {

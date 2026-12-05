@@ -76,7 +76,7 @@ internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0) {
             when {
                 abs(bearing)>0.09 -> { robot.driveVelocity(0f,(-bearing*2.8).toFloat().coerceIn(-1.2f,1.2f));stable=0 }
                 relative.forward>stopMm+8 -> {
-                    check(!navigationWorld.pathBlocked(robot.telemetry!!,now,80.0,target=pose)) { "Approach blocked by an observed obstacle" }
+                    check(!navigationWorld.pathBlocked(robot.telemetry!!,now,80.0,target=pose)) { "Approach blocked: ${navigationWorld.pathBlockReason}" }
                     val speed=((relative.forward-stopMm)*1.3).toFloat().coerceIn(20f,75f)
                     robot.driveVelocity(speed,(-bearing*2.2).toFloat());stable=0
                 }

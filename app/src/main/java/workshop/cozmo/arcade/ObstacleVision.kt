@@ -125,6 +125,12 @@ internal class ObstacleVision: AutoCloseable {
                     if(gap>5) continue
                     val point=(pointA+pointB)*.5
                     if(hypot(point.x-pose.x,point.y-pose.y)>450) continue
+                    val heading=pose.heading.toDouble()
+                    val robotForward=(point.x-pose.x)*cos(heading)+(point.y-pose.y)*sin(heading)
+                    val robotSide=(point.x-pose.x)*sin(heading)-(point.y-pose.y)*cos(heading)
+                    // Head parallax also sees the robot's own fixed body/forks.
+                    // Its occupied body footprint must not become a scene obstacle.
+                    if(robotForward in -43.0..32.1 && abs(robotSide)<37 && point.z in 0.0..90.0) continue
                     // A half-pixel bearing error grows drastically at weak
                     // parallax. Do not turn uncertain floor into raised obstacles.
                     val depthError=ta*.75/c.fx/sqrt(denominator)

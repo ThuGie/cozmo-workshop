@@ -10,7 +10,8 @@ import kotlin.math.*
 
 internal enum class HandGesture { OPEN_PALM, FIST, POINT, VICTORY, OTHER }
 internal data class HandObservation(val x: Float, val y: Float, val span: Float,
-    val gesture: HandGesture, val at: Long)
+    val gesture: HandGesture, val at: Long,val left: Float=x-span/2,val top: Float=y-span/2,
+    val right: Float=x+span/2,val bottom: Float=y+span/2)
 /** CPU-only bundled model; no phone camera, network or cloud service is used. */
 internal class HandVision(private val context: Context): AutoCloseable {
     private var model: HandLandmarker? = null
@@ -24,14 +25,22 @@ internal class HandVision(private val context: Context): AutoCloseable {
             val detector = model ?: HandLandmarker.createFromOptions(context,
                 HandLandmarker.HandLandmarkerOptions.builder()
                     .setBaseOptions(BaseOptions.builder().setModelAssetPath("vision/hand_landmarker.task").build())
-                    .setRunningMode(RunningMode.VIDEO).setNumHands(2)
+                    .setRunningMode(RunningMode.IMAGE).setNumHands(2)
                     .setMinHandDetectionConfidence(0.3f).setMinHandPresenceConfidence(0.35f).setMinTrackingConfidence(0.35f).build()).also { model=it }
-            // MPImage owns its bitmap and releases it on close. Keep the shared camera frame intact.
-            val image=BitmapImageBuilder(bitmap.copy(Bitmap.Config.ARGB_8888,false)).build()
-            // Pose interpolation may give adjacent images the same host millisecond.
-            // MediaPipe still needs a strictly increasing internal video clock.
-            videoTimestamp=maxOf(at,videoTimestamp+1)
-            val result=try { detector.detectForVideo(image,videoTimestamp) } finally { image.close() }
+            fun infer(frame: Bitmap)=BitmapImageBuilder(frame).build().let { image ->
+                try { detector.detect(image) } finally { image.close() }
+            }
+            var padded=false
+            var result=infer(bitmap.copy(Bitmap.Config.ARGB_8888,false))
+            // Give edge-clipped close hands some context without inventing landmarks.
+            if(result.landmarks().isEmpty()) {
+                val frame=Bitmap.createBitmap(bitmap.width*3/2,bitmap.height*3/2,Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(frame).apply {
+                    drawColor(android.graphics.Color.rgb(96,96,96))
+                    drawBitmap(bitmap,bitmap.width/4f,bitmap.height/4f,null)
+                }
+                result=infer(frame);padded=true
+            }
             available=true
             status="Hand tracking ready · ${result.landmarks().size} seen"
             result.landmarks().mapNotNull { points ->
@@ -46,9 +55,10 @@ internal class HandVision(private val context: Context): AutoCloseable {
                     extended[0] && fingers==1 -> HandGesture.POINT
                     else -> HandGesture.OTHER
                 }
-                val minX=points.minOf { it.x() };val maxX=points.maxOf { it.x() }
-                val minY=points.minOf { it.y() };val maxY=points.maxOf { it.y() }
-                HandObservation((minX+maxX)/2,(minY+maxY)/2,max(maxX-minX,maxY-minY),gesture,at)
+                val minX=points.minOf { it.x() }*(if(padded) 1.5f else 1f)-(if(padded) .25f else 0f);val maxX=points.maxOf { it.x() }*(if(padded) 1.5f else 1f)-(if(padded) .25f else 0f)
+                val minY=points.minOf { it.y() }*(if(padded) 1.5f else 1f)-(if(padded) .25f else 0f);val maxY=points.maxOf { it.y() }*(if(padded) 1.5f else 1f)-(if(padded) .25f else 0f)
+                if((minX+maxX)/2 !in 0f..1f || (minY+maxY)/2 !in 0f..1f) return@mapNotNull null
+                HandObservation((minX+maxX)/2,(minY+maxY)/2,max(maxX-minX,maxY-minY),gesture,at,minX,minY,maxX,maxY)
             }
         } catch(failure: Exception) {
             available=false

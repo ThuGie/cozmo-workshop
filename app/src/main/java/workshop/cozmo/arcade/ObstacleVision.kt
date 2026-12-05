@@ -85,7 +85,7 @@ internal class ObstacleVision: AutoCloseable {
             if(baseline>60 || abs(yaw)>.35 || abs(pose.headAngle-before.headAngle)>.65 || abs(pose.pitch-before.pitch)>.1) {
                 replace(gray,pose,at);return emptyList()
             }
-            if(baseline<4) return emptyList()
+            if(baseline<12) return emptyList()
             val corners=MatOfPoint();val source=MatOfPoint2f();val target=MatOfPoint2f();val back=MatOfPoint2f()
             val status=MatOfByte();val backStatus=MatOfByte();val error=MatOfFloat();val backError=MatOfFloat()
             try {
@@ -125,8 +125,12 @@ internal class ObstacleVision: AutoCloseable {
                     if(gap>5) continue
                     val point=(pointA+pointB)*.5
                     if(hypot(point.x-pose.x,point.y-pose.y)>450) continue
-                    if(point.z in -7.0..10.0 && gap<3) groundSamples+=point
-                    if(point.z !in 16.0..220.0) continue
+                    // A half-pixel bearing error grows drastically at weak
+                    // parallax. Do not turn uncertain floor into raised obstacles.
+                    val depthError=ta*.75/c.fx/sqrt(denominator)
+                    val heightError=depthError*abs(u.z)+ta*.75/c.fy+gap/2
+                    if(point.z in -7.0..10.0 && gap<3 && heightError<10) groundSamples+=point
+                    if(point.z !in 16.0..220.0 || point.z-heightError<16 || depthError>35) continue
                     samples+=point to (1-gap/8).coerceIn(0.0,1.0)
                 }
                 val obstacles=samples.groupBy { floor(it.first.x/25).toInt() to floor(it.first.y/25).toInt() }.values.mapNotNull { group ->

@@ -195,6 +195,9 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                             KidPageTitle("Watch this!",R.drawable.kids_tricks)
                             if(problem.isNotBlank()) Text(problem)
                             if(session.busy) KidActivity(session)
+                            (session.lastAction as? ActionOutcome.Failed)?.let { failure ->
+                                Text("${failure.activity}: ${failure.reason}",color=MaterialTheme.colorScheme.error)
+                            }
                             val paid=canPlay && session.care.sparks>0
                             if(session.care.sparks==0) Text("Let Cozmo play by himself to earn more turns.")
                             KidChoice("Fist bump","Gently bump his raised lift.",R.drawable.kids_fist_bump,paid,"Try it") { session.fistBump() }
@@ -225,6 +228,7 @@ private fun KidGreeting(session: RobotSession,connected: Boolean,onConnect: ()->
 @Composable
 private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
     val robot=session.robot
+    var showCamera by remember { mutableStateOf(false) }
     val playing=session.autonomous && !session.wakingUp && !session.busy
     val starting=robot.connecting || session.wakingUp
     val safe=robot.connected && robot.telemetryFresh && robot.telemetry?.unsafe==false
@@ -237,7 +241,7 @@ private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
                     Text(when {
                         starting->"Getting ready to explore…"
                         playing->session.activity
-                        session.busy->"Finish this activity and explore."
+                        session.busy->if(session.autonomouslyEngaged) "Playing now · Freeplay continues after this." else "Finish this activity and explore."
                         else->"Let Cozmo explore and play by himself."
                     },style=MaterialTheme.typography.bodyMedium)
                 }
@@ -267,6 +271,12 @@ private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
                 Text(if(starting) "Waking up…" else if(playing) "Pause Freeplay" else "Start Freeplay",style=MaterialTheme.typography.titleMedium)
             }
             if(starting) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(robot.connected) {
+                TextButton(onClick={ showCamera=!showCamera },modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)) {
+                    Text(if(showCamera) "Hide Cozmo’s view" else "See through Cozmo’s eyes")
+                }
+                if(showCamera) CameraPanel(robot)
+            }
         }
     }
 }
@@ -314,7 +324,6 @@ private fun KidActivity(session: RobotSession) {
                 session.detail.contains("Shake",true)->"Shake the cube!"
                 session.detail.contains("offer",true)->"Set the cube in front of Cozmo."
                 session.detail.contains("Eating",true)->"Yum, yum!"
-                session.detail.contains("checking",true)->"Give Cozmo room to move."
                 session.detail.isNotBlank()->session.detail
                 else->"See what Cozmo does next!"
             },style=MaterialTheme.typography.bodyLarge)

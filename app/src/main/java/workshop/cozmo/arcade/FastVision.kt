@@ -25,7 +25,7 @@ internal data class Detection(val faces: Int=0,val markers: Set<Int> = emptySet(
     val abruptChange: Boolean=false,val hands: List<HandObservation> = emptyList(),
     val nearbyMotion: MotionObservation?=null,val obstacles: List<VisualObstacle> = emptyList(),
     val navigationReady: Boolean=false,val facesFresh: Boolean=false,val handsFresh: Boolean=false,
-    val ground: List<GroundRegion> = emptyList(),val faceAt: Long=0L) {
+    val ground: List<GroundRegion> = emptyList(),val faceAt: Long=0L,val objects: List<SeenObject> = emptyList()) {
     val fresh get()=measuredAt>0 && SystemClock.elapsedRealtime()-measuredAt in 0..650
 }
 
@@ -33,6 +33,11 @@ internal data class Detection(val faces: Int=0,val markers: Set<Int> = emptySet(
 internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     private val stock=context?.let(::StockMarkers)
     private val hands=context?.let(::HandVision)
+    private val objects=context?.let(::ObjectVision)
+    val objectStatus get()=objects?.status ?: "No object detector"
+    private var objectJob: Job?=null
+    private var objectStarted=0L
+    private var objectBatch=emptyList<SeenObject>()
     val handStatus get()=hands?.status ?: "No hand detector"
     val cubes=context?.let(::CubeVision)
     val charger=context?.let(::ChargerVision)
@@ -43,6 +48,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     @Volatile var calibration: CameraCalibration?=null
     @Volatile var idsByType: Map<Int,Int> = emptyMap()
     private val motion=MotionMonitor()
+    private val markerFlow=MarkerFlow()
     private val progress=VisualProgress()
     private val lightDetector=LightSpotVision()
     @Volatile var lightTracking=false
@@ -61,6 +67,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     private var handStarted=0L
     private var faceStarted=0L
     private var lastHead=0f
+    private var headSettledSince=0L
     private var fast=Detection()
     private data class Faces(val count: Int=0,val tracks: List<FaceTrack> = emptyList(),val names: List<String> = emptyList(),val at: Long=0)
     private var faceBatch=Faces()
@@ -91,7 +98,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
         val now=SystemClock.elapsedRealtime()
         val faceFresh=faceBatch.at>0 && now-faceBatch.at in 0..1000
         val handFresh=hands?.available==true && handAt>0 && now-handAt in 0..650
-        result=fast.copy(faces=if(faceFresh) faceBatch.count else 0,
+        result=fast.copy(objects=objectBatch.filter { now-it.at in 0..1000 },faces=if(faceFresh) faceBatch.count else 0,
             tracks=if(faceFresh) faceBatch.tracks else emptyList(),familiar=if(faceFresh) faceBatch.names else emptyList(),
             hands=if(handFresh) handBatch else emptyList(),facesFresh=faceFresh,handsFresh=handFresh,faceAt=faceBatch.at,
             markers=if(now-courseAt in 0..1000) courseMarkers else emptySet(),
@@ -113,12 +120,13 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
             geometryAt=received
             geometryJob=scope.launch {
                 try {
-                    val stationary=!moving && kotlin.math.abs(head-lastHead)<.025f
+                    if(kotlin.math.abs(head-lastHead)>.008f) headSettledSince=received
+                    val stationary=!moving && received-headSettledSince>500
                     lastHead=head
                     motion.offer(bitmap,stationary,at)
                     progress.offer(bitmap,observer,moving,at)
                     val spot=if(lightTracking) lightDetector.scan(bitmap,at) else null
-                    val panels=runCatching { MarkerGeometry.candidates(bitmap).map { it.copy(match=stock?.match(it.probes)) } }
+                    val panels=runCatching { markerFlow.extend(bitmap,MarkerGeometry.candidates(bitmap).map { it.copy(match=stock?.match(it.probes)) },at) }
                     val cubeResult=panels.mapCatching { cubes?.scan(bitmap,intrinsics,identities,at,observer,it) }
                     if(cubeResult.isFailure) cubes?.invalidate()
                     if(SystemClock.elapsedRealtime()-markerTraceAt>2000) {
@@ -146,6 +154,33 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                 } catch(cancelled: CancellationException) { throw cancelled }
                 catch(failure: Exception) { geometryFailure(token,"${failure.javaClass.simpleName}: ${failure.message.orEmpty().take(160)}") }
                 catch(failure: LinkageError) { geometryFailure(token,"${failure.javaClass.simpleName}: ${failure.message.orEmpty().take(160)}") }
+            }
+        }
+        if(objectJob?.isCompleted!=false && received-objectStarted>=500) {
+            objectStarted=received
+            objectJob=scope.launch {
+                val found=objects?.scan(bitmap,at).orEmpty()
+                synchronized(lock) {
+                    if(token==generation && !closed) {
+                        objectBatch=found.filter { item ->
+                            if(item.label!="person") item.confidence>=.65f
+                            else item.confidence>=.75f && faceBatch.at>0 && at-faceBatch.at in -500..700 && faceBatch.tracks.any { face ->
+                                face.x in item.left..item.right && face.y in item.top..(item.top+(item.bottom-item.top)*.65f)
+                            } && handBatch.none { hand ->
+                                at-hand.at in -300..650 && hand.x in item.left..item.right && hand.y in item.top..item.bottom &&
+                                    (item.right-item.left)*(item.bottom-item.top)<hand.span*hand.span*2
+                            }
+                        }
+                        val animal=found.firstOrNull { it.confidence>=.65f && it.label.lowercase() in setOf("cat","dog") }
+                        if(animal!=null) {
+                            val current=PetObservation(if(animal.label.equals("cat",true)) PetKind.CAT else PetKind.DOG,animal.confidence,at)
+                            val previous=petCandidate
+                            if(previous?.kind==current.kind && at-previous.at in 250..2000) confirmedPet=current
+                            petCandidate=current
+                        }
+                        publish()
+                    }
+                }
             }
         }
         if(handJob?.isCompleted!=false && received-handStarted>=150) {
@@ -227,20 +262,20 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     }
     fun clear() {
         generation++
-        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel()
-        motion.invalidate();progress.invalidate();obstacles.invalidate();cubes?.invalidate();charger?.clear();people?.clearFrame()
+        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel();objectJob?.cancel()
+        markerFlow.invalidate();motion.invalidate();progress.invalidate();obstacles.invalidate();cubes?.invalidate();charger?.clear();people?.clearFrame()
         synchronized(lock) {
             lightSpot=null
-            fast=Detection();faceBatch=Faces();handBatch=emptyList();handAt=0;courseMarkers=emptySet();courseTower=emptyList()
+            fast=Detection();faceBatch=Faces();handBatch=emptyList();objectBatch=emptyList();handAt=0;courseMarkers=emptySet();courseTower=emptyList()
             previousLabels=emptySet();groundedLabels=emptyList();labelledAt=0;labelTime=0
             labels=emptyList();petCandidate=null;confirmedPet=null;geometryStatus="Waiting for camera";publish()
         }
     }
     fun close() {
         closed=true;generation++
-        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel()
+        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel();objectJob?.cancel()
         fun after(job: Job?,release: ()->Unit) { if(job?.isCompleted==false) job.invokeOnCompletion { release() } else release() }
-        after(geometryJob,obstacles::close);after(handJob) { hands?.close() }
+        after(objectJob) { objects?.close() };after(geometryJob) { obstacles.close();markerFlow.close() };after(handJob) { hands?.close() }
         if(labeler?.isInitialized()==true) labeler.value.close()
     }
 }

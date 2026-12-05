@@ -98,7 +98,7 @@ internal class CubeVision(context: Context) {
         if (!OpenCVLoader.initLocal()) { poses = emptyList(); return }
         val detected=panels ?: MarkerGeometry.candidates(bitmap)
         val candidates=mutableListOf<MarkerCandidate>()
-        for((corners,pixels) in detected) {
+        for((corners,pixels) in detected.filterNot { it.tracked }) {
             val candidate=MarkerCandidate(corners,pixels,observedAt)
             if(candidates.none { hypot(it.centerX-candidate.centerX,it.centerY-candidate.centerY)<18 }) candidates+=candidate
         }
@@ -158,9 +158,9 @@ internal class CubeVision(context: Context) {
                         hypot(point.x-prior.point.x,point.y-prior.point.y)<maxOf(30.0,pose.forwardMm*.12) && abs(height-prior.height)<30
                     val streak=if(consistent) prior!!.streak+1 else 1
                     tracks[pose.cubeId]=Track(pose,point,height,streak)
-                    pose.takeIf { streak>=2 }
+                    pose.copy(stableFrames=streak).takeIf { streak>=if(pose.markerFace!=null) 3 else 2 }
                 }
-                identifiedMarkers=identifiedPanels.filterKeys { id -> poses.any { it.cubeId==id } }
+                identifiedMarkers=identifiedPanels
                 status = if(poses.isEmpty()) "${detected.size} squares; ${detected.count { it.match?.cubeType!=null }} cube markers decoded; ${result.size} poses; waiting for stable tracking"
                     else "Tracking ${poses.size} cube(s)"
             }

@@ -15,7 +15,7 @@ internal class CubePlayMemory {
         previous=choice
     }
     fun choose(poses: List<CubePose>,now: Long,confidence: Float): CubePlayChoice? {
-        val observed=poses.filter { now-it.at in 0..499 && it.confidence>=.85 }.mapNotNull { p -> p.robotPoint(center=true)?.let { p to it } }
+        val observed=poses.filter { now-it.at in 0..499 && it.reliable }.mapNotNull { p -> p.robotPoint(center=true)?.let { p to it } }
         val ground=observed.filter { it.second.height in 8.0..38.0 }
         val candidates=mutableListOf<Pair<CubePlayChoice,Double>>()
         fun add(trick: CubeTrick,target: Int,score: Double) { candidates+=CubePlayChoice(trick,target) to score }

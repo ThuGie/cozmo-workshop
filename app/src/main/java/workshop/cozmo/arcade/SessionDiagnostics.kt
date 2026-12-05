@@ -32,6 +32,8 @@ internal fun SessionDiagnostics(session: RobotSession) {
         appendLine("Camera readiness: ${robot.cameraReadiness}; recovery=${robot.cameraRecovery}")
         appendLine("Camera pose: ${robot.cameraPoseStatus}; robot clock=${robot.robotClock}; image clock=${robot.cameraClock}")
         appendLine("Navigation: ${robot.visionStatus}; ready=${robot.detection.navigationReady}")
+        appendLine("Camera exposure: ${robot.cameraExposureStatus}")
+        appendLine("Objects: ${robot.objectVisionStatus}")
         appendLine("Hands: ${robot.handVisionStatus}; fresh=${robot.detection.handsFresh}; detections=${robot.detection.hands.size}")
         appendLine("Faces: fresh=${robot.detection.facesFresh}; count=${robot.detection.faces}")
         appendLine("Cubes: radio=${robot.cubeIds.size}; tracked=${robot.cubeVision?.poses?.size ?: 0}; ${robot.cubeVision?.status}")

@@ -52,13 +52,13 @@ internal class BehaviorPolicy {
                 candidates += Behavior.SEEK_CUBE to if(world.rememberedCube) 69 else 68
             if(world.movingCube && world.trackedCube && moving && needs.energy>25 && needs.tune>27) candidates += Behavior.POUNCE to 57
             if (world.trackedCube) candidates += Behavior.CUBE to 35
-            if (world.trackedCube && moving && needs.energy > 21 && needs.tune > 27) candidates += Behavior.CUBE_PLAY to (32 + (world.excitement*10).toInt())
+            if (world.trackedCube && moving && needs.energy > 21 && needs.tune > 27) candidates += Behavior.CUBE_PLAY to (48 + (world.excitement*10).toInt())
             if(world.bored && needs.energy>25) candidates += Behavior.BORED to 26
             if (needs.energy>25) candidates += Behavior.STRETCH to 28
             if (needs.play > 50 && needs.energy > 40) candidates += Behavior.SONG to 21
             candidates += Behavior.INVITE to if (needs.play < 60) 40 else 22
-            if (needs.energy < 25 || needs.tune < 15) candidates += Behavior.REST to 80
-            else if (moving) candidates += Behavior.EXPLORE to 30
+            if (needs.energy < 25 || needs.tune < 15) candidates += Behavior.REST to 55
+            if(moving && needs.energy>3 && needs.tune>3) candidates += Behavior.EXPLORE to if(needs.energy<25 || needs.tune<15) 25 else 30
             candidates += Behavior.LOOK to 20
         }
         val available=candidates.filter { (b,_) -> world.now>=(deferredUntil[b] ?: 0L) &&

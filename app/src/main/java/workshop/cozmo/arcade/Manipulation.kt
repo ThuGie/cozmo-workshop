@@ -12,7 +12,7 @@ internal enum class CubeTrick(val title: String, val action: String) {
     STACK("Stack two cubes", "StackCube"), KNOCK("Knock over a stack", "KnockDownCubes"), WORKOUT("Cube workout", "Workout")
 }
 internal fun RobotSession.freshCube(id: Int): CubePose? = robot.cubeVision?.poses?.firstOrNull {
-    it.cubeId == id && SystemClock.elapsedRealtime() - it.at in 0..499 && it.confidence >= 0.85
+    it.cubeId == id && SystemClock.elapsedRealtime() - it.at in 0..499 && it.reliable
 }
 private suspend fun RobotSession.cubeAfter(id: Int, after: Long, timeout: Long = 1100): CubePose? {
     var result: CubePose?=null

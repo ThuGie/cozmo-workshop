@@ -9,7 +9,7 @@ import kotlin.math.*
 
 /** Shared planar geometry; object identity belongs to its own detector. */
 internal data class MarkerPanel(val corners: List<Point>,val pixels: ByteArray,val probes: ByteArray,
-    val match: StockMarkerMatch?=null) {
+    val match: StockMarkerMatch?=null,val tracked: Boolean=false) {
     val first get()=corners
     val second get()=pixels
 }

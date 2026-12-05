@@ -62,8 +62,8 @@ internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs:
     try {
         if((robot.telemetry?.liftHeight ?: 32f)>40f) check(liftTo(RobotMotion.MIN_LIFT)) { "Couldn't clear the lift from the camera view" }
         val initial=robot.telemetry ?: return null
-        val remembered=preferredId?.let { navigationWorld.remembered(it,SystemClock.elapsedRealtime()) }
-            ?: navigationWorld.nearest(initial,SystemClock.elapsedRealtime(),robot.cubeIds)
+        val remembered=preferredId?.let { navigationWorld.searchHint(it,SystemClock.elapsedRealtime()) }
+            ?: navigationWorld.nearestSearchHint(initial,SystemClock.elapsedRealtime(),robot.cubeIds)
         if(remembered!=null) {
             describeActivity("Checking where I last saw a cube")
             face(navigationWorld.headingTo(initial,remembered))
@@ -80,7 +80,7 @@ internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs:
             if(!face(heading)) break
             found()?.let { return it }
             val viewStarted=SystemClock.elapsedRealtime()
-            for(head in listOf(-.22f,-.02f)) look(head)?.let { return it }
+            for(head in listOf(-.34f,-.02f)) look(head)?.let { return it }
             if(robot.cameraPoseMatched && robot.detection.fresh && robot.detection.measuredAt>=viewStarted) {
                 robot.telemetry?.let { navigationWorld.recordCubeSearchView(it,SystemClock.elapsedRealtime()) }
             }

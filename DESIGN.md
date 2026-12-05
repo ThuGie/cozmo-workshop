@@ -19,3 +19,7 @@ Home presents one primary wake/freeplay action and four large picture choices. N
 Use native Material type roles, 52–60 dp primary controls, generous picture targets, readable text independent of images, and scrolling for accessibility text sizes. No background animations, advertisements, fake connected state or invented sensor feedback. Mode preference persists locally without changing existing scores, needs, profiles or robot permissions.
 
 Kids Freeplay has a named Start/Pause control on Home and Play. Games use distinct authored vector icons: lightning cube for Quick Tap, retreating cube for Keepaway, four pattern tiles for Memory Match. Tricks use separate fist-bump, peekaboo, rolling and stacking icons. Vectors use the existing teal, honey, coral and lavender palette; game identity is carried by shape as well as color. Original raster art remains on category pages.
+
+## Live camera recognition
+
+The kids' Freeplay panel has a 48 dp “See through Cozmo’s eyes” disclosure. Camera overlays use full outlined rectangles with a black contrast underlay and compact black-backed labels: mint for decoded cubes, cyan for corroborated people/faces and objects, amber for hand landmarks, pink for cats/dogs. They follow Image's fit transform, including letterboxing, and expire after 650 ms. Whole-image labels do not imply object bounds. Activity progress displays the actual current step; failures retain their specific reason.

@@ -16,6 +16,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.drawscope.Stroke
+import android.os.SystemClock
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
@@ -49,7 +53,10 @@ internal fun CameraPanel(robot: LiveRobot) {
     Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(14.dp)) {
         Box(Modifier.fillMaxWidth().heightIn(max = 280.dp).aspectRatio(4f / 3), contentAlignment = Alignment.Center) {
             if (image == null) Text("Waiting for Cozmo’s camera")
-            else Image(image.asImageBitmap(), "Live view from Cozmo’s camera", Modifier.fillMaxSize())
+            else {
+                Image(image.asImageBitmap(), "Live view from Cozmo’s camera", Modifier.fillMaxSize())
+                DetectionOverlay(robot,image.width,image.height,Modifier.fillMaxSize())
+            }
         }
     }
     if(robot.connected && image==null) {
@@ -63,6 +70,51 @@ internal fun CameraPanel(robot: LiveRobot) {
     if (observed.fresh) {
         Text("${if(observed.facesFresh) observed.faces.toString() else "Waiting for"} faces · " + if (observed.markers.isEmpty()) "No course markers"
             else "Markers ${observed.markers.sorted().joinToString()}")
+    }
+}
+
+/** Fit uses precisely the same letterboxing as Image; expire boxes without a new frame. */
+@Composable
+private fun DetectionOverlay(robot: LiveRobot,width: Int,height: Int,modifier: Modifier) {
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(robot) { while(true) { now=SystemClock.elapsedRealtime();delay(100) } }
+    val seen=robot.detection
+    val paint=remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface=android.graphics.Typeface.DEFAULT_BOLD } }
+    Canvas(modifier) {
+        if(!robot.cameraFresh) return@Canvas
+        val scale=minOf(size.width/width,size.height/height)
+        val origin=Offset((size.width-width*scale)/2,(size.height-height*scale)/2)
+        fun box(left: Float,top: Float,right: Float,bottom: Float,label: String,color: Color) {
+            val l=origin.x+left.coerceIn(0f,1f)*width*scale
+            val t=origin.y+top.coerceIn(0f,1f)*height*scale
+            val r=origin.x+right.coerceIn(0f,1f)*width*scale
+            val b=origin.y+bottom.coerceIn(0f,1f)*height*scale
+            if(r<=l || b<=t) return
+            drawRect(Color.Black.copy(alpha=.8f),Offset(l,t),Size(r-l,b-t),style=Stroke(4.dp.toPx()))
+            drawRect(color,Offset(l,t),Size(r-l,b-t),style=Stroke(2.dp.toPx()))
+            paint.textSize=12.sp.toPx()
+            val textWidth=paint.measureText(label)
+            val textHeight=paint.fontSpacing
+            val x=l.coerceAtMost((size.width-textWidth-8.dp.toPx()).coerceAtLeast(0f))
+            val y=if(t>=textHeight+6.dp.toPx()) t-textHeight-6.dp.toPx() else t
+            drawRect(Color.Black.copy(alpha=.88f),Offset(x,y),Size(textWidth+8.dp.toPx(),textHeight+4.dp.toPx()))
+            paint.color=color.toArgb()
+            drawContext.canvas.nativeCanvas.drawText(label,x+4.dp.toPx(),y-paint.ascent()+2.dp.toPx(),paint)
+        }
+        robot.cubeVision?.identifiedMarkers.orEmpty().forEach { (id,marker) ->
+            if(now-marker.at in 0..650) box((marker.corners.minOf { it.x }/width).toFloat(),(marker.corners.minOf { it.y }/height).toFloat(),
+                (marker.corners.maxOf { it.x }/width).toFloat(),(marker.corners.maxOf { it.y }/height).toFloat(),"Cube ${robot.cubeType(id) ?: ""}",Color(0xFFA8F0CB))
+        }
+        if(seen.facesFresh && now-seen.faceAt in 0..650) seen.tracks.forEach { face ->
+            box(face.x-face.width/2,face.y-face.height/2,face.x+face.width/2,face.y+face.height/2,face.name ?: "Face",Color(0xFF80D8FF))
+        }
+        if(seen.handsFresh) seen.hands.filter { now-it.at in 0..650 }.forEach { hand ->
+            box(hand.left,hand.top,hand.right,hand.bottom,"Hand",Color(0xFFFFD180))
+        }
+        seen.objects.filter { now-it.at in 0..650 }.forEach { item ->
+            box(item.left,item.top,item.right,item.bottom,if(item.label=="person") "Person" else item.label.replaceFirstChar { it.uppercase() },
+                if(item.label in setOf("cat","dog")) Color(0xFFFFB3D1) else Color(0xFF80D8FF))
+        }
     }
 }
 

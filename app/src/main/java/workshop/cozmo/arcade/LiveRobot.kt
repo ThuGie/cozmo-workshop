@@ -62,7 +62,7 @@ internal class LiveRobot(
         val forward: Float, val turn: Float, val until: Long,
         val chargerOrigin: Pair<Float, Float>? = null,
         val contactsClearedAt: Pair<Float, Float>? = null,
-        val speed: Float = 90f, val acceleration: Float=400f
+        val speed: Float = 90f, val acceleration: Float=220f
     )
     private data class Sent(val sequence: Int, val command: Command, val at: Long, val lastSequence: Int = sequence)
 
@@ -72,20 +72,22 @@ internal class LiveRobot(
             android.os.Build.HARDWARE in setOf("ranchu","goldfish")
     } == true
     private val soundSettings=context?.getSharedPreferences("workshop",0)
-    private val cameraPreference=run {
-        if(soundSettings?.getInt("camera-stream-schema",0)!=1) soundSettings?.edit()
-            ?.putBoolean("sharp-camera",false)?.putInt("camera-stream-schema",1)?.apply()
-        soundSettings?.getBoolean("sharp-camera",false) ?: false
+    private val cameraPreference=soundSettings?.getBoolean("sharp-camera",true) ?: true
+    @Volatile private var detailedVision=false
+    private val monochrome get()=(sharpCamera || detailedVision) && !colorOverride
+    fun preferDetailedVision(enabled: Boolean) {
+        detailedVision=enabled
+        if(connected) offer(0x66,byteArrayOf(if(monochrome) 0 else 1))
     }
     var sharpCamera by mutableStateOf(cameraPreference); private set
     fun useSharpCamera(enabled: Boolean) {
         sharpCamera=enabled;soundSettings?.edit()?.putBoolean("sharp-camera",enabled)?.apply()
-        if(connected) offer(0x66,byteArrayOf(if(enabled && !colorOverride) 0 else 1))
+        if(connected) offer(0x66,byteArrayOf(if(monochrome) 0 else 1))
     }
     @Volatile private var colorOverride=false
     fun trackLight(enabled: Boolean) {
         colorOverride=enabled;vision.lightTracking=enabled
-        if(connected) offer(0x66,byteArrayOf(if(enabled || !sharpCamera) 1 else 0))
+        if(connected) offer(0x66,byteArrayOf(if(monochrome) 0 else 1))
     }
     val lightSpot get()=vision.spot
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -128,6 +130,7 @@ internal class LiveRobot(
     @Volatile private var motorReady = false
     @Volatile private var stopRequested = false
     val detection get() = vision.result
+    val objectVisionStatus get()=vision.objectStatus
     var status by mutableStateOf("Disconnected")
         private set
     var connected by mutableStateOf(false)
@@ -157,6 +160,7 @@ internal class LiveRobot(
         !cameraPoseMatched->"Camera live; ${cameraPoseStatus.lowercase()}"
         else->"Camera ready"
     }
+    var cameraExposureStatus by mutableStateOf("Waiting for metering");private set
     var cameraSourceSize by mutableStateOf("Waiting for image");private set
     var lastCameraDecodeMs=0L;private set
     var cameraPackets by mutableStateOf(0); private set
@@ -341,6 +345,8 @@ internal class LiveRobot(
     fun setHead(angle: Float): Boolean {
         if(!angle.isFinite()) return false
         val target=angle.coerceIn(RobotMotion.MIN_HEAD,RobotMotion.MAX_HEAD)
+        if(controlEnabled && telemetryFresh && telemetry?.blocked==false && lastHeadTarget?.let { kotlin.math.abs(it-target)<.012f }==true &&
+            telemetry?.headAngle?.let { kotlin.math.abs(it-target)<.035f }==true) return true
         val accepted=position(0x37,target)
         if(accepted) lastHeadTarget=target
         return accepted
@@ -356,7 +362,7 @@ internal class LiveRobot(
 
     private fun position(id: Int, goal: Float): Boolean {
         if(!goal.isFinite() || !controlEnabled || !telemetryFresh || telemetry?.unsafe!=false) return false
-        return offer(id,little(17).putFloat(goal).putFloat(if(id==0x37) 2f else 3f).putFloat(if(id==0x37) 10f else 20f)
+        return offer(id,little(17).putFloat(goal).putFloat(if(id==0x37) 1.6f else 3f).putFloat(if(id==0x37) 5f else 14f)
             .putFloat(0f).put(0).array())
     }
 
@@ -561,7 +567,7 @@ internal class LiveRobot(
                     if (cameraEnabled) {
                         cameraRequestAt=now();cameraAttempts=0
                         offer(0x4c, byteArrayOf(1, 4))
-                        offer(0x66, byteArrayOf(if(sharpCamera && !colorOverride) 0 else 1))
+                        offer(0x66, byteArrayOf(if(monochrome) 0 else 1))
                     }
                     offer(0x81, little(12).putInt(0x80000001.toInt()).putInt(1).put(0).put(0).putShort(0).array())
                     offer(0x9f)
@@ -625,12 +631,14 @@ internal class LiveRobot(
                             if(product>32*3.984375) exposureMs=kotlin.math.ceil(product/cameraGain).toInt().coerceIn(1,67)
                             offer(0x57,java.nio.ByteBuffer.allocate(7).order(java.nio.ByteOrder.LITTLE_ENDIAN).putFloat(cameraGain).putShort(exposureMs.toShort()).put(0.toByte()).array())
                         }
+                        cameraExposureStatus="Median $median · ${exposureMs} ms · gain ${"%.2f".format(java.util.Locale.US,cameraGain)}"
                         exposureAt=now()
                     }
                     image=it
                     cameraClock=camera.lastFrameTimestamp
                     val observer=runCatching { cameraPoses.at(cameraClock) ?: cameraPoses.stationary(camera.frameArrivedAt,now()) }.getOrNull()
                     cameraPoseStatus=cameraPoses.matchMode
+                    if(cameraCalibration!=null) cameraAttempts=0
                     decodedCameraFrames++;cameraImageAt=observer?.at ?: camera.frameArrivedAt
                     cameraPoseMatched=observer!=null
                     cameraSourceSize="${camera.nativeWidth} × ${camera.nativeHeight} ${if(camera.color) "color" else "mono"}"
@@ -743,7 +751,7 @@ internal class LiveRobot(
                 if(connected && retryCameraRequested.getAndSet(false)) {
                     cameraAttempts=0;cameraRequestAt=time;camera.reset()
                     cameraRecovery="Restarting requested camera stream"
-                    offer(0x4c,byteArrayOf(1,4));offer(0x66,byteArrayOf(if(sharpCamera && !colorOverride) 0 else 1))
+                    offer(0x4c,byteArrayOf(1,4));offer(0x66,byteArrayOf(if(monochrome) 0 else 1))
                     offer(0x81,little(12).putInt(0x80000001.toInt()).putInt(1).put(0).put(0).putShort(0).array())
                 }
                 if(connected && firmware.isNotEmpty() && cameraEnabled && cameraRequestAt>0 && time-cameraRequestAt>2500 && cameraAttempts<3 &&
@@ -752,7 +760,7 @@ internal class LiveRobot(
                     if(!cameraFresh) {
                         camera.reset()
                         // Color was the previously working stream; try it if sharper mono fails.
-                        val color=decodedCameraFrames==0 || !sharpCamera || colorOverride
+                        val color=decodedCameraFrames==0 || !monochrome
                         cameraRecovery=if(color) "Retrying camera in color" else "Restarting camera stream"
                         offer(0x4c,byteArrayOf(1,4));offer(0x66,byteArrayOf(if(color) 1 else 0))
                     }

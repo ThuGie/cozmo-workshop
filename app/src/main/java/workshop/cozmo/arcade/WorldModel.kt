@@ -26,7 +26,7 @@ internal data class CameraCalibration(
     }
 }
 internal data class CubeMotion(val objectId: Int, val moving: Boolean, val x: Float, val y: Float, val z: Float, val at: Long)
-internal data class FaceTrack(val x: Float, val y: Float, val width: Float, val name: String? = null)
+internal data class FaceTrack(val x: Float, val y: Float, val width: Float, val name: String? = null,val height: Float=width*1.3f)
 internal data class CameraRobotPose(val x: Float,val y: Float,val heading: Float,val headAngle: Float,val pitch: Float,val at: Long)
 internal data class CameraVector(val right: Double,val down: Double,val forward: Double)
 internal data class MarkerPose(val rightMm: Double,val forwardMm: Double,val yaw: Double,
@@ -41,7 +41,11 @@ internal data class MarkerPose(val rightMm: Double,val forwardMm: Double,val yaw
 }
 internal data class GroundRegion(val points: List<MapPoint>,val confidence: Double,val at: Long)
 internal data class CubePose(val cubeId: Int, val rightMm: Double, val forwardMm: Double,
-    val yaw: Double, val confidence: Double, val at: Long, val downMm: Double = 0.0, val observer: CameraRobotPose? = null, val surfaceNormal: CameraVector? = null,val markerFace: Int? = null)
+    val yaw: Double, val confidence: Double, val at: Long, val downMm: Double = 0.0, val observer: CameraRobotPose? = null, val surfaceNormal: CameraVector? = null,val markerFace: Int? = null,val stableFrames: Int=0) {
+    // Native SAD similarity is not a probability. Require the native cutoff plus
+    // three consistent metric poses, instead of silently reapplying a .85 gate.
+    val reliable get()=if(markerFace!=null) confidence>1-50.0/255 && stableFrames>=3 else confidence>=.85
+}
 internal data class RobotRelativePoint(val forward: Double,val right: Double,val height: Double)
 internal fun CubePose.robotPoint(center: Boolean = false): RobotRelativePoint? {
     val state=observer ?: return null
@@ -112,7 +116,7 @@ internal class LocalWorld {
     private val obstacles=mutableMapOf<Pair<Int,Int>,VisualObstacle>()
     private var carriedPose: CubePose?=null
     private fun carriedObstacle(obstacle: VisualObstacle,now: Long): Boolean {
-        val pose=carriedPose?.takeIf { now-it.at in 0..499 && it.confidence>=.85 } ?: return false
+        val pose=carriedPose?.takeIf { now-it.at in 0..499 && it.reliable } ?: return false
         val center=cubeCenter(pose) ?: return false
         val height=pose.robotPoint(center=true)?.height ?: return false
         return hypot(center.x-obstacle.x,center.y-obstacle.y)<28 && abs(height-obstacle.height)<28
@@ -234,7 +238,7 @@ internal class LocalWorld {
         val position=correction.point(robot.x.toDouble(),robot.y.toDouble())
         val heading=robot.heading+correction.rotation
         val c=cos(heading);val s=sin(heading)
-        val targetCenter=target?.takeIf { it.confidence>=.9 && now-it.at in 0..499 }?.let(::cubeCenter)
+        val targetCenter=target?.takeIf { it.reliable && now-it.at in 0..499 }?.let(::cubeCenter)
         val targetHeight=target?.robotPoint(center=true)?.height
         return obstacles.values.any {
             val x=it.x-position.x;val y=it.y-position.y
@@ -264,15 +268,23 @@ internal class LocalWorld {
     private val visited = mutableMapOf<Pair<Int,Int>,Int>()
     private var lastVisited: Pair<Int,Int>?=null
     private val movedAt=mutableMapOf<Int,Long>()
+    // Bearings for looking only. Movement invalidates a cube's metric landmark,
+    // but does not erase where to start visual reacquisition.
+    private val searchHints=mutableMapOf<Int,RememberedCube>()
+    fun searchHint(id: Int,now: Long)=remembered(id,now) ?: searchHints[id]?.takeIf { now-it.seenAt in 0..60000 }
+    fun nearestSearchHint(robot: Telemetry,now: Long,ids: List<Int>): RememberedCube? {
+        val origin=robotPosition(robot)
+        return ids.mapNotNull { searchHint(it,now) }.minByOrNull { hypot(it.x-origin.x,it.y-origin.y) }
+    }
     private data class FailedTraversal(val x: Float,val y: Float,val heading: Float,val at: Long)
     private val failedTraversals=java.util.ArrayDeque<FailedTraversal>()
     fun traversalFailed(robot: Telemetry,now: Long) {
         failedTraversals.addLast(FailedTraversal(robot.x,robot.y,robot.heading,now))
         while(failedTraversals.size>16) failedTraversals.removeFirst()
     }
-    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();searchViews.clear();visited.clear();failedTraversals.clear();movedAt.clear();lastVisited=null }
+    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();searchViews.clear();visited.clear();failedTraversals.clear();movedAt.clear();searchHints.clear();lastVisited=null }
     fun forget(id: Int, observedAt: Long? = null) {
-        positions.remove(id)
+        positions.remove(id)?.let { searchHints[id]=it }
         if(observedAt!=null) movedAt[id]=observedAt
     }
     fun observeFrame(poses: List<CubePose>,now: Long,held: Int?) {
@@ -280,7 +292,7 @@ internal class LocalWorld {
         val frameAt=poses.maxOfOrNull { it.at } ?: return
         if(frameAt<=lastVisualFrame) return
         lastVisualFrame=frameAt
-        val raw=poses.filter { it.cubeId!=held && it.confidence>=.85 && now-it.at in 0..499 && it.at>=(movedAt[it.cubeId] ?: 0L) }.mapNotNull { pose ->
+        val raw=poses.filter { it.cubeId!=held && it.reliable && now-it.at in 0..499 && it.at>=(movedAt[it.cubeId] ?: 0L) }.mapNotNull { pose ->
             val observer=pose.observer ?: return@mapNotNull null
             val relative=pose.robotPoint(center=true) ?: return@mapNotNull null
             val h=observer.heading.toDouble()

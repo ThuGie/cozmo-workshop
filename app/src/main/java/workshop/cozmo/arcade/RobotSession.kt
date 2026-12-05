@@ -685,16 +685,11 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                             trace("Camera obstacle observations blocked this route")
                             break
                         }
-                        if(robot.cubeVision?.poses?.any { SystemClock.elapsedRealtime()-it.at<500 && it.forwardMm<260 && kotlin.math.abs(it.rightMm)<100 }==true) {
+                        if(robot.cubeVision?.poses?.any { it.cubeId!=heldCubeId && SystemClock.elapsedRealtime()-it.at in 0..499 && it.forwardMm in 0.0..260.0 && kotlin.math.abs(it.rightMm)<100 }==true) {
                             worldModel.traversalFailed(state,SystemClock.elapsedRealtime());break
                         }
-                        val calibration=robot.cameraCalibration?.let { c -> robot.image?.let { c.forImage(it.width,it.height) } }
-                        val closeUnknown=calibration!=null && robot.cubeVision?.visibleMarkers?.any { marker ->
-                            SystemClock.elapsedRealtime()-marker.at<500 &&
-                                kotlin.math.abs(marker.centerX-calibration.cx)<calibration.fx*.32 &&
-                                marker.corners.maxOf { it.x }-marker.corners.minOf { it.x }>calibration.fx*30/200
-                        }==true
-                        if(closeUnknown) { worldModel.traversalFailed(state,SystemClock.elapsedRealtime());break }
+                        // Raw quadrilaterals have no object identity or distance. Only measured
+                        // cube poses and the obstacle map above can veto this route.
                         if(kotlin.math.hypot(state.x-origin.x,state.y-origin.y)>450f) break
                         if(kotlin.math.hypot(state.x-previousX,state.y-previousY)>3f) {
                             previousX=state.x;previousY=state.y;progressAt=SystemClock.elapsedRealtime()

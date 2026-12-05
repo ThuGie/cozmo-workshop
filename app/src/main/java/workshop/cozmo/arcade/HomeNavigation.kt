@@ -97,7 +97,7 @@ internal suspend fun RobotSession.navigateToPose(goal: MapPoint,heading: Double,
     try {
         var reached=false
         for(attempt in 0..2) {
-            val route=navigationWorld.route(navigationWorld.robotPosition(state()),goal,SystemClock.elapsedRealtime(),clearance)
+            val route=planObservedRoute(goal,clearance)
                 ?: error("No observed clear route. Give Cozmo a clear view of the floor.")
             var obstructed=false
             for(target in route) {

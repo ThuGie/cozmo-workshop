@@ -255,7 +255,7 @@ private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
                     playing->session.pause("Freeplay paused")
                     else->{
                         session.allowFreeplayMovement(true)
-                        if(robot.telemetry?.onCharger==true) session.departCharger() else session.resume(true)
+                        onConnect()
                     }
                 }
             },enabled=!starting && (!robot.connected || safe),modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {

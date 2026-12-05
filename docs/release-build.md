@@ -36,3 +36,10 @@ The user's reported collisions and missing hand/cube reactions are not yet repro
 - Advanced health diagnostics show current camera, pose matching, hand/face/cube tracking, home and behavior selection, with a user-saved text export.
 
 No new tests or simulated robot sessions were added. This source pass has not been compiled yet, respecting the instruction to complete code first. Hardware acceptance, full original feature reachability and complete authored-animation parity remain open in the reference matrix.
+
+
+## 0.3.6 startup recovery
+
+The reported camera-loading stall is addressed with automatic stream/calibration retries, a color-stream fallback when sharper mono produces no decoded images, timestamp unit conversion only when the converted clock fits measured robot history, and a stationary-history fallback that requires at least 600 ms of stable real telemetry. Moving-state observations are not manufactured by this fallback. Wake retry now goes through the foreground service, and errors distinguish no packets, decode failure, missing calibration and unmatched pose. Diagnostics include both raw clocks. The affected phone's exact failure mode still requires its camera/status evidence.
+
+New source also adds real red-spot tracking, shared measured stack/pyramid placement, head positioning for grasp/placement observations, floor acquisition before route rejection and exception recovery around autonomous actions. No new tests or simulated sessions were added. Work now goes directly to main, following the user's instruction; PR #1 was merged.

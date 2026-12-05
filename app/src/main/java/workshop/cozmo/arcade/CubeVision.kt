@@ -117,7 +117,7 @@ internal class CubeVision(context: Context) {
                 if(id!=null) {
                     val ordered=List(4) { quad[(it+stock.quarterTurns)%4] }
                     MarkerGeometry.estimate(ordered,30.0,calibrated,stock.similarity,observedAt)?.let {
-                        result+=it.copy(observer=observer).cube(id)
+                        result+=it.copy(observer=observer).cube(id).copy(markerFace=stock.markerType)
                     }
                 }
                 continue

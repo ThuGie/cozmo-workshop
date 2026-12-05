@@ -41,7 +41,7 @@ internal data class MarkerPose(val rightMm: Double,val forwardMm: Double,val yaw
 }
 internal data class GroundRegion(val points: List<MapPoint>,val confidence: Double,val at: Long)
 internal data class CubePose(val cubeId: Int, val rightMm: Double, val forwardMm: Double,
-    val yaw: Double, val confidence: Double, val at: Long, val downMm: Double = 0.0, val observer: CameraRobotPose? = null, val surfaceNormal: CameraVector? = null)
+    val yaw: Double, val confidence: Double, val at: Long, val downMm: Double = 0.0, val observer: CameraRobotPose? = null, val surfaceNormal: CameraVector? = null,val markerFace: Int? = null)
 internal data class RobotRelativePoint(val forward: Double,val right: Double,val height: Double)
 internal fun CubePose.robotPoint(center: Boolean = false): RobotRelativePoint? {
     val state=observer ?: return null

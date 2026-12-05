@@ -10,6 +10,33 @@ internal data class ReactionPerformance(val voice: VoiceIntent,val mood: Mood,va
 
 /** Authored replacements: one monotonic clock, no wheel movement, cancellable ownership. */
 internal object Reactions {
+    fun forIntent(intent: VoiceIntent): ReactionPerformance {
+        when(intent) {
+            VoiceIntent.FIRETRUCK->return firetruck
+            VoiceIntent.GREETING,VoiceIntent.CONNECT->return greeting.copy(voice=intent)
+            VoiceIntent.REQUEST->return invitation
+            VoiceIntent.WIN,VoiceIntent.REWARD->return win.copy(voice=intent)
+            VoiceIntent.LOSE,VoiceIntent.DISAPPOINTMENT->return lose.copy(voice=intent)
+            VoiceIntent.PRIDE->return proud
+            VoiceIntent.BORED->return bored
+            VoiceIntent.YAWN->return rest
+            VoiceIntent.CHECKUP->return repaired
+            VoiceIntent.FRUSTRATION,VoiceIntent.REFUSAL->return frustrated.copy(voice=intent)
+            else->Unit
+        }
+        val sleepy=intent in setOf(VoiceIntent.SNORE,VoiceIntent.SLEEP,VoiceIntent.SIGH,VoiceIntent.LOW_BATTERY)
+        val startled=intent in setOf(VoiceIntent.SURPRISE,VoiceIntent.FEAR,VoiceIntent.ALARM,VoiceIntent.PICKUP,VoiceIntent.PAIN)
+        val delighted=intent in setOf(VoiceIntent.DELIGHT,VoiceIntent.LAUGH,VoiceIntent.GIGGLE,VoiceIntent.PUTDOWN)
+        val mood=when { sleepy->Mood.SLEEPY;startled->Mood.SURPRISED;delighted->Mood.HAPPY;else->Mood.CURIOUS }
+        val length=(intent.duration*1000).toLong()
+        val beats=when {
+            sleepy->listOf(ReactionBeat(0,head=.15f),ReactionBeat(length/2,head=.02f,gaze=.12f),ReactionBeat(length,head=-.15f,gaze=0f))
+            startled->listOf(ReactionBeat(0,head=.42f,lift=55f),ReactionBeat(length/3,gaze=-.25f),ReactionBeat(length*2/3,gaze=.25f),ReactionBeat(length,head=.25f,lift=32f,gaze=0f))
+            delighted->listOf(ReactionBeat(0,head=.3f,lift=48f),ReactionBeat(length/3,head=.42f,gaze=-.2f),ReactionBeat(length*2/3,head=.2f,gaze=.2f),ReactionBeat(length,lift=32f,gaze=0f))
+            else->listOf(ReactionBeat(0,head=.2f,gaze=-.25f),ReactionBeat(length/2,head=.38f,gaze=.25f),ReactionBeat(length,head=.25f,gaze=0f))
+        }
+        return ReactionPerformance(intent,mood,beats)
+    }
     val firetruck=ReactionPerformance(VoiceIntent.FIRETRUCK,Mood.EXCITED,
         (0..13).map { beat -> ReactionBeat(beat*250L,
             head=if(beat%2==0) .28f else .43f,
@@ -56,10 +83,11 @@ internal suspend fun RobotSession.performReaction(performance: ReactionPerforman
     if(!owns(token,owner)) throw CancellationException("Control changed")
     vocal(performance.voice,performance.mood)
     awaitVoiceStart()
-    val started=SystemClock.elapsedRealtime()
+    val started=voiceStart(performance.voice) ?: SystemClock.elapsedRealtime()
+    val scale=(voiceLength(performance.voice)?.toDouble()?.div(performance.voice.duration*1000) ?: 1.0).coerceIn(.35,2.5)
     try {
         for(beat in performance.beats.sortedBy { it.atMs }) {
-            delay((started+beat.atMs-SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            delay((started+(beat.atMs*scale).toLong()-SystemClock.elapsedRealtime()).coerceAtLeast(0))
             if(!owns(token,owner)) throw CancellationException("Control changed")
             check(robot.telemetryFresh && robot.telemetry?.unsafe==false) { "Expression interrupted by robot state" }
             // Never lower a known carried cube merely to express an emotion.

@@ -43,6 +43,10 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     @Volatile var idsByType: Map<Int,Int> = emptyMap()
     private val motion=MotionMonitor()
     private val progress=VisualProgress()
+    private val lightDetector=LightSpotVision()
+    @Volatile var lightTracking=false
+    @Volatile private var lightSpot: LightSpot?=null
+    val spot get()=lightSpot?.takeIf { SystemClock.elapsedRealtime()-it.at in 0..500 }
     private val obstacles=ObstacleVision()
     val odometryDisagreementAt get()=progress.disagreementAt
     private val lock=Any()
@@ -110,6 +114,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                     lastHead=head
                     motion.offer(bitmap,stationary,at)
                     progress.offer(bitmap,observer,moving,at)
+                    val spot=if(lightTracking) lightDetector.scan(bitmap,at) else null
                     val panels=runCatching { MarkerGeometry.candidates(bitmap).map { it.copy(match=stock?.match(it.probes)) } }
                     val cubeResult=panels.mapCatching { cubes?.scan(bitmap,intrinsics,identities,at,observer,it) }
                     if(cubeResult.isFailure) cubes?.invalidate()
@@ -118,6 +123,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                     cubes?.excludeCharger(charger?.observation,bitmap.width,bitmap.height)
                     synchronized(lock) {
                         if(token==generation && !closed) {
+                            lightSpot=spot
                             val usable=obstacleResult.isSuccess && obstacles.available
                             fast=Detection(measuredAt=at,abruptChange=motion.abruptChange,nearbyMotion=motion.nearby,
                                 obstacles=obstacleResult.getOrDefault(emptyList()),navigationReady=usable,ground=obstacles.ground)
@@ -217,6 +223,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
         geometryJob?.cancel();handJob?.cancel();faceJob?.cancel()
         motion.invalidate();progress.invalidate();obstacles.invalidate();cubes?.invalidate();charger?.clear();people?.clearFrame()
         synchronized(lock) {
+            lightSpot=null
             fast=Detection();faceBatch=Faces();handBatch=emptyList();handAt=0;courseMarkers=emptySet();courseTower=emptyList()
             previousLabels=emptySet();groundedLabels=emptyList();labelledAt=0;labelTime=0
             labels=emptyList();petCandidate=null;confirmedPet=null;geometryStatus="Waiting for camera";publish()

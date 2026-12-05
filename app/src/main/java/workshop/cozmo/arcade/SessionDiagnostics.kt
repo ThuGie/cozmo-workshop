@@ -28,6 +28,8 @@ internal fun SessionDiagnostics(session: RobotSession) {
         appendLine("Activity: ${session.activity}; detail=${session.detail}; wake=${session.wakeStage}")
         appendLine("Decision: ${session.behaviorReason}")
         appendLine("Camera: ${robot.cameraSourceSize}; packets=${robot.cameraPackets}; decoded=${robot.decodedCameraFrames}; pose matched=${robot.cameraPoseMatched}; age=${SystemClock.elapsedRealtime()-robot.cameraImageAt} ms")
+        appendLine("Camera readiness: ${robot.cameraReadiness}; recovery=${robot.cameraRecovery}")
+        appendLine("Camera pose: ${robot.cameraPoseStatus}; robot clock=${robot.robotClock}; image clock=${robot.cameraClock}")
         appendLine("Navigation: ${robot.visionStatus}; ready=${robot.detection.navigationReady}")
         appendLine("Hands: ${robot.handVisionStatus}; fresh=${robot.detection.handsFresh}; detections=${robot.detection.hands.size}")
         appendLine("Faces: fresh=${robot.detection.facesFresh}; count=${robot.detection.faces}")

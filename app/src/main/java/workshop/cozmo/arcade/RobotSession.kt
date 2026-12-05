@@ -120,6 +120,20 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         while(request==voiceRequest && vocalStarted==0L && robot.speaking && SystemClock.elapsedRealtime()<deadline) delay(5)
     }
     internal suspend fun awaitVoiceFinish() { awaitExpression() }
+    internal fun voiceStart(intent: VoiceIntent)=vocalStarted.takeIf { vocalExpression==intent && it>0 }
+    internal fun voiceLength(intent: VoiceIntent)=vocalDuration.takeIf { vocalExpression==intent }
+    fun previewExpression(intent: VoiceIntent) {
+        if(!active || !robot.connected || lease.owner!=ControlOwner.ACTIVITY) return
+        if(robot.telemetry?.onCharger==true) { vocal(intent);return }
+        val token=lease.epoch
+        activity="Expression: ${intent.name.lowercase().replace('_',' ')}"
+        reaction=scope.launch {
+            try { performReaction(Reactions.forIntent(intent)) }
+            catch(cancelled: CancellationException) { throw cancelled }
+            catch(failure: Exception) { if(lease.valid(token,ControlOwner.ACTIVITY)) describeActivity(failure.message ?: "Expression interrupted") }
+            finally { if(lease.valid(token,ControlOwner.ACTIVITY)) robot.stop() }
+        }
+    }
     internal val navigationWorld get()=worldModel
     var heldCubeId by mutableStateOf<Int?>(null); private set
     fun recordCubePlay(trick: CubeTrick,id: Int,success: Boolean) {
@@ -151,6 +165,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             wakePending=true;wakeRequestedAt=SystemClock.elapsedRealtime();wakeStage=WakeStage.WAITING_FOR_ROBOT
             activity=if(robot.connected) "Checking Cozmo before waking" else "Reconnecting"
             if(!robot.connected) robot.connect()
+            else if(!robot.cameraFresh || robot.cameraCalibration==null) robot.retryCamera()
             trace("Explicit wake retry; awaiting fresh safe telemetry and camera")
             return
         }
@@ -270,11 +285,11 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         if(state.onCharger && movement) departCharger() else wakeStage=WakeStage.READY
                         vocal(VoiceIntent.WAKE,Mood.HAPPY)
                     } else {
-                        activity="Waiting for Cozmo’s camera"
+                        activity="${robot.cameraReadiness}. ${robot.cameraRecovery}"
                         if(now-wakeRequestedAt>15000) {
                             wakePending=false;wakeStage=WakeStage.FAILED
                             robot.enableControl(false)
-                            activity="Camera not ready. Retry waking Cozmo or check Advanced camera diagnostics."
+                            activity="${robot.cameraReadiness}. Tap Wake to retry; Advanced shows camera details."
                             trace(activity)
                         }
                     }
@@ -532,6 +547,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         if (behavior == Behavior.CUBE) emotions.event("FoundObservedObject")
         trace("Selected ${behavior.name}: ${policy.explanation}")
         reaction = scope.launch {
+            try {
             val mood = when (behavior) {
                 Behavior.REST, Behavior.CHARGE -> Mood.SLEEPY
                 Behavior.BORED -> Mood.SAD
@@ -588,7 +604,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     trace("Responded to nearby image motion; no hand identity inferred")
                 }
             }
-            if (behavior == Behavior.CUBE && movement) {
+            if (behavior == Behavior.CUBE && movement && robot.detection.fresh && robot.detection.navigationReady) {
                 val cube=robot.cubeVision?.poses.orEmpty().filter { freshCube(it.cubeId)!=null }
                     .minByOrNull { kotlin.math.hypot(it.rightMm,it.forwardMm) }
                 val state=robot.telemetry
@@ -621,6 +637,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 }
             }
             if (behavior == Behavior.EXPLORE && movement) {
+                check(headTo(-.36f)) { "Couldn't look down at the floor before exploring" }
+                delay(180)
                 if(!robot.cameraFresh || !robot.detection.fresh || robot.cameraCalibration==null || !robot.detection.navigationReady) {
                     robot.stop()
                     detail="Waiting for a fresh camera view"
@@ -711,6 +729,16 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             delay(500)
             if (lease.valid(token, ControlOwner.AUTONOMY)) { expression = restingExpression(); robot.express(expression) }
             delay(1000)
+            } catch(cancelled: CancellationException) { throw cancelled }
+            catch(failure: Exception) {
+                if(lease.valid(token,ControlOwner.AUTONOMY)) {
+                    robot.stop()
+                    trace("${behavior.title} interrupted: ${failure.message ?: failure.javaClass.simpleName}")
+                    detail=failure.message ?: "Activity interrupted"
+                    activity="Freeplay - choosing another activity"
+                    policy.defer(behavior,SystemClock.elapsedRealtime()+15000)
+                }
+            } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
         }
     }
     private suspend fun turnToward(heading: Double,token: Long): Boolean {
@@ -954,6 +982,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             rejectActivity(if (needs.tune <= 3.1f) "Cozmo needs a Tune Up first." else "Cozmo needs a cube snack first."); return
         }
         if (!care.spend(sparkCost)) { rejectActivity("No Sparks left. Resume Freeplay and accept Cozmo's free invitations."); return }
+        if(sparkCost>0) emotions.event("SparkPending")
         val rewardedActivity=sparkCost>0 || invitation==title
         val returnToFreeplay = autonomouslyEngaged
         takeover(ControlOwner.ACTIVITY)

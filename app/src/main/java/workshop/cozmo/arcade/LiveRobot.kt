@@ -75,12 +75,20 @@ internal class LiveRobot(
     var sharpCamera by mutableStateOf(soundSettings?.getBoolean("sharp-camera",true) ?: true); private set
     fun useSharpCamera(enabled: Boolean) {
         sharpCamera=enabled;soundSettings?.edit()?.putBoolean("sharp-camera",enabled)?.apply()
-        if(connected) offer(0x66,byteArrayOf(if(enabled) 0 else 1))
+        if(connected) offer(0x66,byteArrayOf(if(enabled && !colorOverride) 0 else 1))
     }
+    @Volatile private var colorOverride=false
+    fun trackLight(enabled: Boolean) {
+        colorOverride=enabled;vision.lightTracking=enabled
+        if(connected) offer(0x66,byteArrayOf(if(enabled || !sharpCamera) 1 else 0))
+    }
+    val lightSpot get()=vision.spot
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var job: Job? = null
     private val drive = AtomicReference<Drive?>()
     private val commands = ConcurrentLinkedQueue<Command>()
+    private val retryCameraRequested=java.util.concurrent.atomic.AtomicBoolean(false)
+    fun retryCamera() { if(connected && cameraEnabled) retryCameraRequested.set(true) }
     private class Playback(val frames: List<ByteArray>, val priority: Int, val onStarted: (() -> Unit)? = null): Iterator<ByteArray> {
         @Volatile private var index=0
         override fun hasNext()=index<frames.size
@@ -104,7 +112,7 @@ internal class LiveRobot(
     val visionStatus get() = vision.status
     val visualStallAt get()=vision.odometryDisagreementAt
     val observedPet get()=vision.pet
-    fun invalidateTracking() { vision.clear() }
+    fun invalidateTracking() { vision.clear();cameraPoseMatched=false }
     private val cubeTypes = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     fun cubeType(id: Int) = cubeTypes[id]
     val familiarFaces get() = vision.people
@@ -129,6 +137,19 @@ internal class LiveRobot(
     var audioFramesPlayed by mutableStateOf(0)
         private set
     var cameraPoseMatched by mutableStateOf(false);private set
+    var cameraPoseStatus by mutableStateOf("Waiting for camera and robot states");private set
+    var robotClock by mutableStateOf(0L);private set
+    var cameraClock by mutableStateOf(0L);private set
+    var cameraRecovery by mutableStateOf("Waiting for camera stream");private set
+    val cameraReadiness get()=when {
+        !cameraEnabled->"Camera disabled"
+        cameraPackets==0->"No camera packets received"
+        decodedCameraFrames==0->"Camera packets received but no image decoded"
+        !cameraFresh->"Camera images stopped arriving"
+        cameraCalibration==null->"Camera live; factory calibration has not arrived"
+        !cameraPoseMatched->"Camera live; ${cameraPoseStatus.lowercase()}"
+        else->"Camera ready"
+    }
     var cameraSourceSize by mutableStateOf("Waiting for image");private set
     var cameraPackets by mutableStateOf(0); private set
     var decodedCameraFrames by mutableStateOf(0); private set
@@ -192,6 +213,7 @@ internal class LiveRobot(
                 cubeMotion = null
                 image = null
                 cameraPackets=0;decodedCameraFrames=0;cameraImageAt=0L;cameraPoseMatched=false;cameraSourceSize="Waiting for image"
+                cameraPoseStatus="Waiting for camera and robot states";cameraRecovery="Waiting for camera stream";robotClock=0;cameraClock=0
                 audioFramesPlayed = 0
                 cubeLightAcknowledgements = 0
                 audioFramesSent = 0
@@ -283,6 +305,7 @@ internal class LiveRobot(
     }
 
     fun quiesce() {
+        if(colorOverride) trackLight(false)
         audioEpoch.incrementAndGet()
         generatedSound.getAndSet(null)?.cancel()
         audio.set(null)
@@ -435,6 +458,8 @@ internal class LiveRobot(
         var propSlots = false
         var accessoryRadio = false
         var radioRetryFrames = 0
+        var cameraRequestAt=0L
+        var cameraAttempts=0
         val start = now()
         val waiting = mutableMapOf<Int, WirePacket>()
         val devices = mutableMapOf<Int, Long>()
@@ -507,8 +532,9 @@ internal class LiveRobot(
                     discoverCubes()
                     refreshAudioSettings()
                     if (cameraEnabled) {
+                        cameraRequestAt=now();cameraAttempts=0
                         offer(0x4c, byteArrayOf(1, 4))
-                        offer(0x66, byteArrayOf(if(sharpCamera) 0 else 1))
+                        offer(0x66, byteArrayOf(if(sharpCamera && !colorOverride) 0 else 1))
                         // Valid initial exposure from the 3.6.6 vision configuration.
                         offer(0x57,little(7).putFloat(1f).putShort(16).put(1).array())
                     }
@@ -527,7 +553,8 @@ internal class LiveRobot(
                         state.getShort(88).toInt() and 65535, state.getInt(4),state.getInt(8))
                     lastState = now()
                     telemetryAt = lastState
-                    telemetry?.let { cameraPoses.add(state.getInt(0).toLong() and 0xffffffffL,it,lastState) }
+                    robotClock=state.getInt(0).toLong() and 0xffffffffL
+                    telemetry?.let { cameraPoses.add(robotClock,it,lastState) }
                     connecting = false
                     status = firmware
                     if (propSlots) {
@@ -548,7 +575,9 @@ internal class LiveRobot(
                 packet.id == 0xf2 && firmware.isNotEmpty() -> {
                     cameraPackets++
                     camera.append(packet.data)?.let {
-                    val observer=cameraPoses.at(camera.lastFrameTimestamp)
+                    cameraClock=camera.lastFrameTimestamp
+                    val observer=cameraPoses.at(cameraClock) ?: cameraPoses.stationary(camera.frameArrivedAt,now())
+                    cameraPoseStatus=cameraPoses.matchMode
                     decodedCameraFrames++;cameraImageAt=observer?.at ?: camera.frameArrivedAt
                     cameraPoseMatched=observer!=null
                     cameraSourceSize="${camera.nativeWidth} × ${camera.nativeHeight} ${if(camera.color) "color" else "mono"}"
@@ -657,6 +686,23 @@ internal class LiveRobot(
                         else if (lastState == 0L) "Cozmo connected but did not send robot state. Disconnect other Cozmo apps and retry."
                         else "Cozmo stopped responding. Check Wi-Fi and retry."
                     break
+                }
+                if(connected && retryCameraRequested.getAndSet(false)) {
+                    cameraAttempts=0;cameraRequestAt=time
+                    cameraRecovery="Restarting requested camera stream"
+                    offer(0x4c,byteArrayOf(1,4));offer(0x66,byteArrayOf(if(sharpCamera && !colorOverride) 0 else 1))
+                    offer(0x81,little(12).putInt(0x80000001.toInt()).putInt(1).put(0).put(0).putShort(0).array())
+                }
+                if(connected && firmware.isNotEmpty() && cameraEnabled && cameraRequestAt>0 && time-cameraRequestAt>2500 && cameraAttempts<3 &&
+                    (!cameraFresh || cameraCalibration==null)) {
+                    cameraAttempts++;cameraRequestAt=time
+                    if(!cameraFresh) {
+                        // Color was the previously working stream; try it if sharper mono fails.
+                        val color=decodedCameraFrames==0 || !sharpCamera || colorOverride
+                        cameraRecovery=if(color) "Retrying camera in color" else "Restarting camera stream"
+                        offer(0x4c,byteArrayOf(1,4));offer(0x66,byteArrayOf(if(color) 1 else 0))
+                    }
+                    if(cameraCalibration==null) offer(0x81,little(12).putInt(0x80000001.toInt()).putInt(1).put(0).put(0).putShort(0).array())
                 }
                 if (connected && time - lastPing > 250) {
                     send(Wire.frame(11, ack = ack, payload = little(17).putDouble(time / 1000.0)

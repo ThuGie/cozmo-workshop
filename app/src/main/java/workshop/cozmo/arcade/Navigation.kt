@@ -49,6 +49,39 @@ internal fun LocalWorld.route(start: MapPoint,goal: MapPoint,now: Long,clearance
     }
     return null
 }
+/** Acquire floor evidence before rejecting a requested physical route. */
+internal suspend fun RobotSession.planObservedRoute(goal: MapPoint,clearance: Double): List<MapPoint>? {
+    fun route(): List<MapPoint>? {
+        val state=robot.telemetry ?: return null
+        return navigationWorld.route(navigationWorld.robotPosition(state),goal,SystemClock.elapsedRealtime(),clearance)
+    }
+    route()?.let { return it }
+    val token=actionEpoch
+    check(headTo(-.36f)) { "Couldn't inspect the route's floor" }
+    val deadline=SystemClock.elapsedRealtime()+3500
+    try {
+        while(SystemClock.elapsedRealtime()<deadline) {
+            if(!owns(token,ControlOwner.ACTIVITY)) throw CancellationException("Control changed")
+            check(robot.telemetryFresh && robot.telemetry?.blocked==false && robot.cameraFresh) { "Route observation interrupted" }
+            val state=robot.telemetry!!;val origin=navigationWorld.robotPosition(state)
+            val desired=navigationWorld.rawHeading(atan2(goal.y-origin.y,goal.x-origin.x))
+            val error=atan2(sin(desired-state.heading),cos(desired-state.heading))
+            if(abs(error)<.08) break
+            robot.driveVelocity(0f,(error*2).toFloat().coerceIn(-1f,1f));delay(65)
+        }
+        robot.stop();delay(180)
+        val state=robot.telemetry ?: return null
+        check(robot.detection.fresh && robot.detection.navigationReady) { "Fresh calibrated floor observations required" }
+        if(navigationWorld.takeProbe(state,SystemClock.elapsedRealtime())) {
+            describeActivity("Looking closely at the floor before choosing a route")
+            driveDistance(12f,1000)
+        }
+        var planned: List<MapPoint>?=null
+        waitUntil(1500) { planned=route();planned!=null }
+        return planned
+    } finally { if(owns(token,ControlOwner.ACTIVITY)) robot.stop() }
+}
+
 internal suspend fun RobotSession.stageForCube(id: Int) {
     val pose=freshCube(id) ?: error("Cube not visible for route planning")
     val relative=pose.robotPoint() ?: error("Cube pose lacks matching robot state")
@@ -78,7 +111,7 @@ internal suspend fun RobotSession.stageForCube(id: Int) {
                 targetMovement=movement
             }
             val initial=state()
-            val route=navigationWorld.route(navigationWorld.robotPosition(initial),goal.first,SystemClock.elapsedRealtime(),clearance)
+            val route=planObservedRoute(goal.first,clearance)
                 ?: error("No route around the observed objects")
             describeActivity(if(attempt==0) "Approaching the cube around observed objects" else "Choosing another route to the cube")
             var replan=false

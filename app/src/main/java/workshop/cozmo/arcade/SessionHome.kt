@@ -111,6 +111,7 @@ internal fun SessionHome(session: RobotSession,onConnect: () -> Unit={}) {
                 if(session.care.sparks==0) Text("Freeplay invitations are always free, even without Sparks.")
                 Text("Play together",style=MaterialTheme.typography.titleLarge)
                 ActivityRow("Fist bump","A gentle bump for a tiny friend.",ready && !session.busy && session.care.sparks>0) { session.fistBump() }
+                ActivityRow("Follow a light","Move a small red light spot through his camera view.",ready && !session.busy && session.care.sparks>0) { session.followLight() }
                 ActivityRow("Fire truck","A tiny siren and flashing cube lights.",ready && !session.busy && session.care.sparks>0) { session.fireTruck() }
                 ActivityRow("Peekaboo","Hide your face, then make an entrance.",ready && !session.busy && session.care.sparks>0) { session.peekaboo() }
                 ActivityRow("Guard dog","Can you sneak his cube away?",ready && !session.busy && session.care.sparks>0 && session.robot.cubeIds.isNotEmpty()) { session.guardDog() }

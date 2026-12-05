@@ -688,7 +688,7 @@ private fun Companion(
                         row.forEach { intent ->
                             OutlinedButton(enabled=live.connected && !muted,onClick={
                                 takeControl()
-                                session.vocal(intent)
+                                session.previewExpression(intent)
                             }) { Text(intent.name.lowercase().replace('_',' ').replaceFirstChar { it.uppercase() }) }
                         }
                     }

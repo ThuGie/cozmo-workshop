@@ -621,9 +621,12 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 }
             }
             if (behavior == Behavior.STRETCH) {
-                robot.setHead(0.70f);robot.setLift(88f);delay(900)
-                if (!lease.valid(token, ControlOwner.AUTONOMY)) return@launch
-                robot.setLift(32f);robot.setHead(-0.1f);delay(450)
+                describeActivity("Stretching to the full supported lift height")
+                check(headTo(RobotMotion.MAX_HEAD)) { "Head did not reach its full stretch" }
+                check(liftTo(RobotMotion.MAX_LIFT)) { "Lift did not reach its full stretch; check the lift feedback" }
+                delay(450)
+                check(liftTo(RobotMotion.MIN_LIFT)) { "Lift did not return after stretching" }
+                check(headTo(-.1f)) { "Head did not return after stretching" }
             }
             if (behavior == Behavior.SEEK_CUBE && movement) {
                 val state=robot.telemetry ?: return@launch
@@ -652,8 +655,15 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     policy.defer(Behavior.EXPLORE,SystemClock.elapsedRealtime()+5000)
                     return@launch
                 }
+                if(worldModel.runway(robot.telemetry ?: return@launch,SystemClock.elapsedRealtime())<90) {
+                    activity="Surveying the floor"
+                    describeActivity("Looking down and up to measure the floor before moving")
+                    surveyFloor()
+                }
                 val origin=robot.telemetry ?: return@launch
-                val end=SystemClock.elapsedRealtime()+2400
+                val end=SystemClock.elapsedRealtime()+6000
+                var scouting=0.0
+                var previousScout=origin.x to origin.y
                 var previousX=origin.x;var previousY=origin.y
                 var progressAt=SystemClock.elapsedRealtime()
                 try {
@@ -683,7 +693,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                                 marker.corners.maxOf { it.x }-marker.corners.minOf { it.x }>calibration.fx*30/200
                         }==true
                         if(closeUnknown) { worldModel.traversalFailed(state,SystemClock.elapsedRealtime());break }
-                        if(kotlin.math.hypot(state.x-origin.x,state.y-origin.y)>150f) break
+                        if(kotlin.math.hypot(state.x-origin.x,state.y-origin.y)>450f) break
                         if(kotlin.math.hypot(state.x-previousX,state.y-previousY)>3f) {
                             previousX=state.x;previousY=state.y;progressAt=SystemClock.elapsedRealtime()
                         }
@@ -695,27 +705,22 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         }
                         val runway=worldModel.runway(state,SystemClock.elapsedRealtime())
                         if(runway<65) {
-                            robot.stop()
-                            if(worldModel.takeProbe(state,SystemClock.elapsedRealtime())) {
-                                detail="Looking closely at the floor"
-                                val probeOrigin=state.x to state.y
-                                val probeEnd=SystemClock.elapsedRealtime()+850
-                                try {
-                                    while(SystemClock.elapsedRealtime()<probeEnd && lease.valid(token,ControlOwner.AUTONOMY)) {
-                                        val probe=robot.telemetry ?: break
-                                        if(!robot.telemetryFresh || probe.blocked || !robot.cameraFresh || !robot.detection.navigationReady) break
-                                        if(kotlin.math.hypot(probe.x-probeOrigin.first,probe.y-probeOrigin.second)>=12f) break
-                                        robot.drive(1,0,20f);delay(60)
-                                    }
-                                } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
-                                delay(180)
-                                continue
+                            val travelled=kotlin.math.hypot((state.x-previousScout.first).toDouble(),(state.y-previousScout.second).toDouble())
+                            scouting+=travelled;previousScout=state.x to state.y
+                            if(scouting>=100 || worldModel.pathBlocked(state,SystemClock.elapsedRealtime(),110.0)) {
+                                activity="Looking for another way"
+                                worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
+                                detail="Unconfirmed floor ahead; ending this bounded scouting pass"
+                                break
                             }
-                            detail="I need a clearer view of the floor"
-                            trace("Exploration held: unknown floor is not clear space")
-                            policy.defer(Behavior.EXPLORE,SystemClock.elapsedRealtime()+15000)
-                            break
+                            activity="Scouting the floor"
+                            detail="Moving cautiously while measuring the ground"
+                            robot.driveVelocity(40f,0f);delay(65)
+                            continue
                         }
+                        previousScout=state.x to state.y
+                        activity=Behavior.EXPLORE.title
+                        detail="Following observed floor: ${runway.toInt()} mm visible ahead"
                         val speed=((runway-45)/.7).toFloat().coerceIn(30f,150f)
                         robot.drive(1,0,speed);delay(70)
                     }
@@ -1048,17 +1053,40 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         }
         true
     } ?: false
+    var liftStatus by mutableStateOf("No lift action requested");private set
     suspend fun liftTo(height: Float): Boolean {
         val requestedAt=SystemClock.elapsedRealtime()
         val target=height.coerceIn(RobotMotion.MIN_LIFT,RobotMotion.MAX_LIFT)
-        robot.setLift(target)
-        return waitUntil(2500) { robot.telemetryAt>requestedAt && kotlin.math.abs((robot.telemetry?.liftHeight ?: -100f)-target)<3f }
+        check(robot.setLift(target)) { "Lift command rejected: fresh safe telemetry and control ownership are required" }
+        liftStatus="Moving lift to ${target.toInt()} mm"
+        var stable=0;var observed=0L
+        val reached=waitUntil(3500) {
+            if(robot.telemetryAt>requestedAt && robot.telemetryAt!=observed) {
+                observed=robot.telemetryAt
+                stable=if(kotlin.math.abs((robot.telemetry?.liftHeight ?: -100f)-target)<2f) stable+1 else 0
+            }
+            stable>=3
+        }
+        val actual=robot.telemetry?.liftHeight?.toInt()?.toString() ?: "unknown"
+        liftStatus=if(reached) "Lift reached $actual mm (target ${target.toInt()} mm)" else "Lift stopped at $actual mm; requested ${target.toInt()} mm"
+        trace(liftStatus)
+        return reached
     }
     suspend fun headTo(angle: Float): Boolean {
         val requestedAt=SystemClock.elapsedRealtime()
         val target=angle.coerceIn(RobotMotion.MIN_HEAD,RobotMotion.MAX_HEAD)
-        robot.setHead(target)
-        return waitUntil(2500) { robot.telemetryAt>requestedAt && kotlin.math.abs((robot.telemetry?.headAngle ?: -10f)-target)<.08f }
+        check(robot.setHead(target)) { "Head command was rejected" }
+        var stable=0;var observed=0L;var previous: Float?=null
+        return waitUntil(3000) {
+            if(robot.telemetryAt>requestedAt && robot.telemetryAt!=observed) {
+                observed=robot.telemetryAt
+                val actual=robot.telemetry?.headAngle
+                stable=if(actual!=null && kotlin.math.abs(actual-target)<.025f &&
+                    previous?.let { kotlin.math.abs(actual-it)<.012f }==true) stable+1 else 0
+                previous=actual
+            }
+            stable>=3
+        }
     }
     fun sleep() {
         pause("Sleeping · resume Freeplay to wake")

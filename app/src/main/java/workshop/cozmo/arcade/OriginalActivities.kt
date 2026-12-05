@@ -292,7 +292,7 @@ internal fun RobotSession.tuneUp() = runActivity("Tune Up") {
     check(headTo(0.5f) && headTo(-0.15f) && headTo(0.25f)) { "Head did not reach its positions. Clear any obstruction." }
     care.apply("RepairHead")
     describeActivity("Checking lift movement · keep the lift clear")
-    check(liftTo(65f) && liftTo(32f)) { "Lift did not reach its positions. Clear any obstruction." }
+    check(liftTo(RobotMotion.MAX_LIFT) && liftTo(RobotMotion.MIN_LIFT)) { "Lift did not reach its full supported range. Clear any obstruction." }
     care.apply("RepairLift")
     describeActivity("Checking treads · keep the floor clear")
     val initial = robot.telemetry ?: error("Robot state unavailable")

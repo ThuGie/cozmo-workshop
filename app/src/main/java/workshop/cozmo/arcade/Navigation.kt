@@ -70,6 +70,7 @@ internal suspend fun RobotSession.planObservedRoute(goal: MapPoint,clearance: Do
             robot.driveVelocity(0f,(error*2).toFloat().coerceIn(-1f,1f));delay(65)
         }
         robot.stop();delay(180)
+        if(surveyFloor()) route()?.let { return it }
         val state=robot.telemetry ?: return null
         check(robot.detection.fresh && robot.detection.navigationReady) { "Fresh calibrated floor observations required" }
         if(navigationWorld.takeProbe(state,SystemClock.elapsedRealtime())) {

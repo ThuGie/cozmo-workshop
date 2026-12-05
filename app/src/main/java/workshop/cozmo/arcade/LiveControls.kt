@@ -170,6 +170,7 @@ internal fun LiveExplorer(robot: LiveRobot, foreground: Boolean) {
         }
         CameraPanel(robot)
         DrivePad(robot,foreground && telemetry?.blocked==false,ControlOwner.MANUAL,::acquireManual)
+        Text("Lift: ${telemetry?.liftHeight?.toInt()?.toString() ?: "?"} mm - last target ${robot.lastLiftTarget?.toInt()?.toString() ?: "none"} mm")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = { acquireManual();robot.setHead(RobotMotion.MAX_HEAD) }) { Text("Head up") }
             OutlinedButton(onClick = { acquireManual();robot.setHead(RobotMotion.MIN_HEAD) }) { Text("Head down") }

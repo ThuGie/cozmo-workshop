@@ -64,6 +64,8 @@ internal fun SessionDiagnostics(session: RobotSession) {
         Text("Cubes: ${robot.cubeIds.size} connected · ${robot.cubeVision?.poses?.size ?: 0} tracked")
         Text("Floor: ${if(robot.detection.navigationReady) "navigation calibrated" else "waiting for calibrated view"}")
         Text("Home: ${session.home.status}")
+        Text("Pose timing: ${robot.cameraPoseStatus}")
+        Text(session.liftStatus)
         Text(session.behaviorReason,style=MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick={ snapshot=report();save.launch("cozmo-diagnostics.txt") }) { Text("Save diagnostics") }
         if(exportStatus.isNotBlank()) Text(exportStatus)

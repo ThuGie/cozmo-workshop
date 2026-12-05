@@ -336,10 +336,18 @@ internal class LiveRobot(
     }
 
     fun setHead(angle: Float) = position(0x37, angle.coerceIn(RobotMotion.MIN_HEAD,RobotMotion.MAX_HEAD))
-    fun setLift(height: Float) = position(0x36, height.coerceIn(RobotMotion.MIN_LIFT,RobotMotion.MAX_LIFT))
+    var lastLiftTarget by mutableStateOf<Float?>(null);private set
+    fun setLift(height: Float): Boolean {
+        if(!height.isFinite()) return false
+        val target=height.coerceIn(RobotMotion.MIN_LIFT,RobotMotion.MAX_LIFT)
+        val accepted=position(0x36,target)
+        if(accepted) lastLiftTarget=target
+        return accepted
+    }
 
-    private fun position(id: Int, goal: Float) {
-        if (controlEnabled && telemetryFresh && telemetry?.unsafe == false) offer(id, little(17).putFloat(goal).putFloat(if(id==0x37) 2f else 3f).putFloat(if(id==0x37) 10f else 20f)
+    private fun position(id: Int, goal: Float): Boolean {
+        if(!goal.isFinite() || !controlEnabled || !telemetryFresh || telemetry?.unsafe!=false) return false
+        return offer(id,little(17).putFloat(goal).putFloat(if(id==0x37) 2f else 3f).putFloat(if(id==0x37) 10f else 20f)
             .putFloat(0f).put(0).array())
     }
 
@@ -432,9 +440,10 @@ internal class LiveRobot(
         offer(0x04, lights.array())
     }
 
-    private fun offer(id: Int, data: ByteArray = byteArrayOf()) {
+    private fun offer(id: Int, data: ByteArray = byteArrayOf()): Boolean {
         if (id in setOf(0x97,0x98,0x36,0x37)) commands.removeIf { it.id == id }
-        if (commands.size < 60) commands.add(Command(id, data))
+        if(commands.size>=60) return false
+        return commands.add(Command(id,data))
     }
 
     private fun exchange(socket: DatagramSocket) {

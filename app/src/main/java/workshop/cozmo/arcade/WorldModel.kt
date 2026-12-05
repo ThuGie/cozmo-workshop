@@ -333,7 +333,7 @@ internal class LocalWorld {
                 now-it.at in 0..8000 && x*dx+y*dy in 0.0..300.0 && kotlin.math.abs(x*dy-y*dx)<it.radius+35
             }
             val known=groundKnown(MapPoint(position.x+100*dx,position.y+100*dy),now)
-            blocked*3000+occupied*2000+failed*1000+(if(known) 0 else 40)+minOf(visited[cell] ?: 0,20)*5+kotlin.math.abs(angle-heading)*4
+            blocked*3000+occupied*2000+failed*1000+(if(known) 0 else 12)+minOf(visited[cell] ?: 0,20)*18+kotlin.math.abs(angle-heading)*4
         }
         return selected-correction.rotation
     }

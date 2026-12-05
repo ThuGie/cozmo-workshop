@@ -49,6 +49,24 @@ internal class ObstacleVision: AutoCloseable {
             return normalized.toArray().map { (world(pose,1.0,it.y,it.x)-origin).unit() }
         } finally { matrix.release();distortion.release();normalized.release();deskewed.release() }
     }
+    private fun rotationSeeds(directions: List<V>,c: CameraCalibration,pose: CameraRobotPose): Array<Point> {
+        val origin=world(pose,0.0,0.0,0.0)
+        val forward=(world(pose,1.0,0.0,0.0)-origin).unit()
+        val down=(world(pose,0.0,1.0,0.0)-origin).unit()
+        val right=(world(pose,0.0,0.0,1.0)-origin).unit()
+        fun d(i: Int)=c.distortion.getOrElse(i) { 0.0 }
+        return directions.map { ray ->
+            val z=ray.dot(forward)
+            if(z<=.05) Point(-1000.0,-1000.0) else {
+                val x=ray.dot(right)/z;val y=ray.dot(down)/z
+                val r2=x*x+y*y;val r4=r2*r2;val r6=r4*r2
+                val radial=(1+d(0)*r2+d(1)*r4+d(4)*r6)/(1+d(5)*r2+d(6)*r4+d(7)*r6)
+                val xd=x*radial+2*d(2)*x*y+d(3)*(r2+2*x*x)
+                val yd=y*radial+d(2)*(r2+2*y*y)+2*d(3)*x*y
+                Point(c.fx*xd+c.fx*c.skew*yd+c.cx,c.fy*yd+c.cy)
+            }
+        }.toTypedArray()
+    }
     fun scan(bitmap: Bitmap,calibration: CameraCalibration?,pose: CameraRobotPose?,at: Long): List<VisualObstacle> {
         if(resetPending) { resetPending=false;reset() }
         ground=emptyList();available=false
@@ -58,28 +76,32 @@ internal class ObstacleVision: AutoCloseable {
         try {
             Utils.bitmapToMat(bitmap,rgba);Imgproc.cvtColor(rgba,gray,Imgproc.COLOR_RGBA2GRAY)
             val previous=anchor;val before=anchorPose
-            if(previous==null || before==null || previous.size()!=gray.size() || at-anchorAt>800) {
+            if(previous==null || before==null || previous.size()!=gray.size() || at-anchorAt>2200) {
                 replace(gray,pose,at);return emptyList()
             }
             val originA=world(before,0.0,0.0,0.0);val originB=world(pose,0.0,0.0,0.0)
             val baseline=(originB-originA).length()
             val yaw=atan2(sin((pose.heading-before.heading).toDouble()),cos((pose.heading-before.heading).toDouble()))
-            if(baseline>60 || abs(yaw)>.08 || abs(pose.headAngle-before.headAngle)>.04 || abs(pose.pitch-before.pitch)>.04) {
+            if(baseline>60 || abs(yaw)>.35 || abs(pose.headAngle-before.headAngle)>.65 || abs(pose.pitch-before.pitch)>.1) {
                 replace(gray,pose,at);return emptyList()
             }
-            if(baseline<8) return emptyList()
+            if(baseline<4) return emptyList()
             val corners=MatOfPoint();val source=MatOfPoint2f();val target=MatOfPoint2f();val back=MatOfPoint2f()
             val status=MatOfByte();val backStatus=MatOfByte();val error=MatOfFloat();val backError=MatOfFloat()
             try {
-                Imgproc.goodFeaturesToTrack(previous,corners,100,.015,6.0)
+                Imgproc.goodFeaturesToTrack(previous,corners,180,.008,4.0)
                 source.fromArray(*corners.toArray())
                 if(source.empty()) { replace(gray,pose,at);return emptyList() }
-                Video.calcOpticalFlowPyrLK(previous,gray,source,target,status,error,Size(15.0,15.0),2)
-                Video.calcOpticalFlowPyrLK(gray,previous,target,back,backStatus,backError,Size(15.0,15.0),2)
+                val c=calibration.forImage(bitmap.width,bitmap.height)
+                val raysA=rays(source,c,before)
+                target.fromArray(*rotationSeeds(raysA,c,pose))
+                back.fromArray(*source.toArray())
+                val criteria=TermCriteria(TermCriteria.COUNT+TermCriteria.EPS,30,.01)
+                Video.calcOpticalFlowPyrLK(previous,gray,source,target,status,error,Size(21.0,21.0),3,criteria,Video.OPTFLOW_USE_INITIAL_FLOW,1e-4)
+                Video.calcOpticalFlowPyrLK(gray,previous,target,back,backStatus,backError,Size(21.0,21.0),3,criteria,Video.OPTFLOW_USE_INITIAL_FLOW,1e-4)
                 val a=source.toArray();val b=target.toArray();val returned=back.toArray()
                 val ok=status.toArray();val reverseOk=backStatus.toArray();val errors=error.toArray()
-                val c=calibration.forImage(bitmap.width,bitmap.height)
-                val raysA=rays(source,c,before);val raysB=rays(target,c,pose)
+                val raysB=rays(target,c,pose)
                 val samples=mutableListOf<Pair<V,Double>>()
                 val groundSamples=mutableListOf<V>()
                 for(i in a.indices) {

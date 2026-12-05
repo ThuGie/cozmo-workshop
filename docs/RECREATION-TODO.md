@@ -58,3 +58,12 @@ Remaining completion gates are substantive: full original release reachability/t
 
 
 Backpack expression transport and cancellation cleanup are now wired to the reaction timeline. Five vocal families use measured reference duration ranges rather than near-identical lengths. These are additional uncompiled source changes, not physical acceptance evidence.
+
+
+## Active goal: exploration and lift follow-up (0.3.8)
+
+Source inspection identified a floor-evidence deadlock: the old exploration path required 65 mm of triangulated floor but offered one 12 mm probe per cell before a long delay. The new implementation uses real head-camera parallax with rotation-compensated optical-flow seeds, an active floor survey, longer observed-floor walks and explicitly unconfirmed scouting capped at 100 mm per pass at 40 mm/s. Fresh telemetry/camera, pickup/cliff/Stop interlocks, obstacle checks and progress checks remain active. Scouting does not label unknown cells as observed clear floor. Route selection penalizes repeated visits more strongly so it can leave a familiar patch.
+
+Stretch and Tune Up now request the supported 92 mm lift maximum. Lift/head completion requires multiple fresh, settled readings. Rejected lift commands and actual-versus-requested height are exposed instead of treating command submission as completion. SDK/PyCozmo reference still supports 32..92 mm; no unverified mechanical overdrive was added.
+
+Physical evidence is pending: the user's robot battery is empty and charging. The user has not yet tried Explorer's full-height command. These source changes and compilation do not close the active finishing goal, the exploration acceptance session, the lift-range question or the earlier parity matrix.

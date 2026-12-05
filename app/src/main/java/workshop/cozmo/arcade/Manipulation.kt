@@ -89,38 +89,18 @@ internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0) {
 
 internal suspend fun RobotSession.reacquireCube(id: Int) {
     if(freshCube(id)!=null) return
-    val token=actionEpoch
-    val remembered=navigationWorld.remembered(id,SystemClock.elapsedRealtime()) ?: error("Cube location no longer reliable")
-    val initial=robot.telemetry ?: error("Robot state lost")
-    val expected=navigationWorld.headingTo(initial,remembered)
-    val deadline=SystemClock.elapsedRealtime()+6500
-    try {
-        for(offset in listOf(0.0,-.25,.25)) {
-            while(true) {
-                if(!owns(token,ControlOwner.ACTIVITY)) throw CancellationException("Control changed")
-                check(robot.telemetryFresh && robot.telemetry?.blocked==false) { "Reacquisition interrupted" }
-                check(SystemClock.elapsedRealtime()<deadline) { "Cube was not reacquired" }
-                if(freshCube(id)!=null) return
-                val state=robot.telemetry!!
-                val error=atan2(sin(expected+offset-state.heading),cos(expected+offset-state.heading))
-                if(abs(error)<.08) { robot.stop();break }
-                robot.drive(0,if(error>0) 1 else -1,30f);delay(65)
-            }
-            for(head in listOf(-.15f,.12f)) {
-                check(headTo(head)) { "Couldn't look for the cube" }
-                if(waitUntil(400) { freshCube(id)!=null }) return
-            }
-        }
-        error("Cube not found at its last observed location")
-    } finally { if(owns(token,ControlOwner.ACTIVITY)) robot.stop() }
+    check(searchForCube(id)!=null) { "Cube could not be reacquired from the searched views" }
 }
 
 internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, targetId: Int? = null) = runActivity(trick.title, if (sparked && trick!=CubeTrick.PLACE) 1 else 0) {
     val ids=robot.cubeIds
     check(ids.isNotEmpty()) { "Connect a cube first" }
-    val first=heldCubeId ?: targetId?.takeIf { freshCube(it)!=null } ?: robot.cubeVision?.poses.orEmpty().filter { freshCube(it.cubeId)!=null }
-        .minByOrNull { hypot(it.rightMm,it.forwardMm) }?.cubeId
-        ?: error("Show Cozmo the printed face of a cube first.")
+    val first=heldCubeId ?: (if(targetId!=null) {
+        freshCube(targetId) ?: searchForCube(targetId)
+    } else {
+        robot.cubeVision?.poses.orEmpty().filter { freshCube(it.cubeId)!=null }
+            .minByOrNull { hypot(it.rightMm,it.forwardMm) } ?: searchForCube()
+    })?.cubeId ?: error("No cube found after looking around. Cozmo needs a clear route and a visible cube face.")
     try {
     check(heldCubeId==null || trick in setOf(CubeTrick.PICKUP,CubeTrick.CARRY,CubeTrick.PLACE,CubeTrick.WORKOUT,CubeTrick.STACK,CubeTrick.PYRAMID)) { "Put down the carried cube first" }
     check(headTo(-0.15f)) { "Head position unavailable" }

@@ -11,8 +11,8 @@ android {
         minSdk = 29
         targetSdk = 35
         testInstrumentationRunner = "workshop.cozmo.arcade.TransportInstrumentation"
-        versionCode = 15
-        versionName = "0.3.12"
+        versionCode = 16
+        versionName = "0.3.13"
     }
     signingConfigs.getByName("debug") {
         providers.environmentVariable("WORKSHOP_DEBUG_KEYSTORE").orNull?.let { path ->

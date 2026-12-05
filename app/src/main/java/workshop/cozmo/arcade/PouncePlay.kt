@@ -11,7 +11,7 @@ internal fun RobotSession.pounceOnMotion(sparked: Boolean=true) = runActivity("P
     val completed=withTimeoutOrNull(60000) {
     check(robot.cubeIds.isNotEmpty()) { "Connect a cube for pouncing" }
     check(headTo(-.15f) && liftTo(55f)) { "Couldn't get ready to pounce" }
-    if(robot.cubeVision?.poses.orEmpty().none { freshCube(it.cubeId)!=null }) associateVisibleCubes()
+    if(robot.cubeVision?.poses.orEmpty().none { freshCube(it.cubeId)!=null }) searchForCube()
     describeActivity("Slide a cube in front of Cozmo. He will follow its printed face and pounce when it comes close.")
     val token=actionEpoch
     val deadline=SystemClock.elapsedRealtime()+60000

@@ -628,14 +628,16 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 check(headTo(-.1f)) { "Head did not return after stretching" }
             }
             if (behavior == Behavior.SEEK_CUBE && movement) {
-                val state=robot.telemetry ?: return@launch
-                val remembered=worldModel.nearest(state,SystemClock.elapsedRealtime(),robot.cubeIds)
-                if(remembered!=null) {
-                    val heading=worldModel.headingTo(state,remembered)
-                    robot.setHead(-0.12f)
-                    turnToward(heading,token)
-                    delay(800)
-                    if(freshCube(remembered.id)==null) worldModel.forget(remembered.id)
+                val cube=searchForCube()
+                if(cube!=null) {
+                    describeActivity("Found my cube · getting ready to play")
+                    emotions.event("FoundObservedObject")
+                    policy.reconsider(Behavior.CUBE)
+                    policy.reconsider(Behavior.CUBE_PLAY)
+                } else {
+                    policy.defer(Behavior.SEEK_CUBE,SystemClock.elapsedRealtime()+20000)
+                    policy.reconsider(Behavior.EXPLORE)
+                    describeActivity("Trying another viewpoint to find my cubes")
                 }
             }
             if (behavior == Behavior.EXPLORE && movement) {
@@ -685,8 +687,13 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                             trace("Camera obstacle observations blocked this route")
                             break
                         }
-                        if(robot.cubeVision?.poses?.any { it.cubeId!=heldCubeId && SystemClock.elapsedRealtime()-it.at in 0..499 && it.forwardMm in 0.0..260.0 && kotlin.math.abs(it.rightMm)<100 }==true) {
-                            worldModel.traversalFailed(state,SystemClock.elapsedRealtime());break
+                        if(robot.cubeVision?.poses?.any { it.cubeId!=heldCubeId && freshCube(it.cubeId)!=null }==true) {
+                            robot.stop()
+                            policy.reconsider(Behavior.CUBE)
+                            policy.reconsider(Behavior.CUBE_PLAY)
+                            detail="Found a cube while exploring; stopping to play"
+                            trace(detail)
+                            break
                         }
                         // Raw quadrilaterals have no object identity or distance. Only measured
                         // cube poses and the obstacle map above can veto this route.

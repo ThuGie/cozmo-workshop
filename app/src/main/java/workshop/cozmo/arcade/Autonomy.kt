@@ -42,13 +42,14 @@ internal class BehaviorPolicy {
             if(moving) candidates += Behavior.PLACE_CUBE to 120
             candidates += Behavior.LOOK to 20
         } else {
-            if (world.unidentified) candidates += Behavior.IDENTIFY to 65
+            if (world.unidentified && !world.trackedCube) candidates += Behavior.IDENTIFY to 65
             if(world.pet!=null) candidates += Behavior.PET to 74
             if(world.nearbyMotion && !world.movingCube && !world.hand && world.pet==null) candidates += Behavior.MOTION to 31
             if (world.hand) candidates += Behavior.HAND to 110
             if (world.faces > 0) candidates += Behavior.GREET to (70 + (world.social*10).toInt())
             if (world.tapAt > lastTap && world.now - world.tapAt in 0..1000) candidates += Behavior.TAP to 95
-            if(world.rememberedCube && !world.trackedCube && moving) candidates += Behavior.SEEK_CUBE to 30
+            if(world.cubes>0 && !world.trackedCube && moving && needs.energy>21 && needs.tune>27)
+                candidates += Behavior.SEEK_CUBE to if(world.rememberedCube) 69 else 68
             if(world.movingCube && world.trackedCube && moving && needs.energy>25 && needs.tune>27) candidates += Behavior.POUNCE to 57
             if (world.trackedCube) candidates += Behavior.CUBE to 35
             if (world.trackedCube && moving && needs.energy > 21 && needs.tune > 27) candidates += Behavior.CUBE_PLAY to (32 + (world.excitement*10).toInt())

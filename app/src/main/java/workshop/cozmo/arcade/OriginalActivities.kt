@@ -40,11 +40,11 @@ private suspend fun RobotSession.quickTap(friend: Boolean) = coroutineScope {
     var skill = settings.getInt("skill-quicktap", 1).coerceIn(0, 5)
     val ownCube=robot.cubeIds.first()
     check(headTo(-.15f) && liftTo(55f)) { "Couldn't prepare the lift for Quick Tap" }
-    if(freshCube(ownCube)!=null) {
-        describeActivity("Cozmo is lining up his tapping cube")
-        approachCube(ownCube,55.0)
-    }
-    describeActivity("Place cube 1 directly beneath Cozmo's lift. You use cube 2${if (friend) "; your friend uses cube 3" else ""}. Match colors to tap; different colors mean wait.")
+    if(freshCube(ownCube)==null) check(searchForCube(ownCube)!=null) { "Couldn't locate Cozmo's tapping cube" }
+    check(liftTo(55f)) { "Couldn't prepare the lift for tapping" }
+    describeActivity("Cozmo is lining up his tapping cube")
+    approachCube(ownCube,55.0)
+    describeActivity("Cozmo uses cube 1. You use cube 2${if (friend) "; your friend uses cube 3" else ""}. Match colors to tap; different colors mean wait.")
     robot.lightCube(0,0xffffff);robot.lightCube(1,0x48ff99)
     if(friend) robot.lightCube(2,0xffcc22)
     val readyTap=robot.tap?.second ?: 0
@@ -103,7 +103,7 @@ private suspend fun RobotSession.keepaway() {
     val cube=robot.cubeIds.first()
     val skill=settings.getInt("skill-keepaway",1).coerceIn(0,5)
     check(headTo(-.12f)) { "Couldn't look toward the playing cube" }
-    if(freshCube(cube)==null) associateVisibleCubes()
+    if(freshCube(cube)==null) check(searchForCube(cube)!=null) { "Couldn't find the playing cube after looking around" }
     describeActivity("Slide cube 1 into view beneath the raised lift, then pull it away when Cozmo pounces. Keep fingers clear.")
     repeat(16) {
         if(human>=5 || cozmo>=5) return@repeat
@@ -241,37 +241,36 @@ internal fun RobotSession.feed() = runActivity("Feeding") {
         chargedMs>=3000
     }) { "Cube charging timed out. Keep shaking the lit cube for a few seconds." }
     robot.lightCube(0,0x48ff99)
-    describeActivity("Set the green cube on the floor in front of Cozmo, printed face toward him.")
+    describeActivity("Put the green cube down. I'll look for my snack.")
+    check(waitUntil(12000) {
+        robot.lastCubeMovement(cube)?.let { !it.moving && SystemClock.elapsedRealtime()-it.at>=400 }==true
+    }) { "Put the charged cube down so Cozmo can approach it" }
     check(headTo(-.1f)) { "Couldn't look toward the snack" }
-    val offerDeadline=SystemClock.elapsedRealtime()+35000
+    if(freshCube(cube)==null) searchForCube(cube)
+    robot.lightCube(0,0x48ff99)
+    val offerDeadline=SystemClock.elapsedRealtime()+12000
     var stableSince=0L
     var previous: CubePose?=null
     var offered=false
-    var identifyAt=0L
     while(SystemClock.elapsedRealtime()<offerDeadline) {
         check(robot.telemetryFresh && robot.telemetry?.blocked==false) { "Feeding interrupted" }
         val now=SystemClock.elapsedRealtime()
         val pose=freshCube(cube)
         if(pose==null) {
             stableSince=0L;previous=null
-            if(now-identifyAt>3500 && robot.detection.fresh && robot.cubeVision?.unknownVisible?.let { it>0 }==true) {
-                identifyAt=now
-                describeActivity("Looking for the green cube. Keep its printed face toward Cozmo.")
-                associateVisibleCubes()
-                robot.lightCube(0,0x48ff99)
-            }
         } else if(pose.at!=previous?.at) {
             val before=previous
             val steady=before!=null && abs(pose.forwardMm-before.forwardMm)<10 && abs(pose.rightMm-before.rightMm)<10
             if(!steady) stableSince=now
             previous=pose
-            if(steady && stableSince>0 && now-stableSince>=450 && pose.forwardMm in 60.0..450.0 && abs(pose.rightMm)<180) {
+            if(steady && stableSince>0 && now-stableSince>=450 &&
+                pose.robotPoint(center=true)?.let { it.height in 8.0..38.0 && kotlin.math.hypot(it.forward,it.right) in 60.0..1200.0 }==true) {
                 offered=true;break
             }
         }
         delay(70)
     }
-    check(offered) { "I couldn't track the snack. Show the green cube's printed face in Cozmo's camera view." }
+    check(offered) { "I couldn't find the green snack cube after searching. Check that it is on reachable floor." }
     describeActivity("Walking to the cube snack")
     approachCube(cube,85.0)
     describeActivity("Eating the cube snack")
@@ -348,11 +347,10 @@ internal fun RobotSession.peekaboo() = runActivity("Peekaboo", 1) {
 internal fun RobotSession.guardDog() = runActivity("Guard dog", 1) {
     val id=robot.cubeIds.firstOrNull() ?: error("Connect a cube")
     check(headTo(-.15f)) { "Couldn't look for the guarding cube" }
-    if(freshCube(id)!=null) {
-        check(liftTo(55f)) { "Couldn't prepare to guard the cube" }
-        approachCube(id,55.0)
-    }
-    describeActivity("Place cube 1 beneath the lift. Try to take it while Cozmo guards it.")
+    if(freshCube(id)==null) check(searchForCube(id)!=null) { "Couldn't locate the guarding cube" }
+    check(liftTo(55f)) { "Couldn't prepare to guard the cube" }
+    approachCube(id,55.0)
+    describeActivity("Try to take the cube while Cozmo guards it.")
     check(liftTo(55f)) { "Lift could not reach its position" }
     val guarded=freshCube(id)?.let { navigationWorld.cubeCenter(it) }
     val motion=robot.lastCubeMovement(id)?.at ?: 0
@@ -371,7 +369,8 @@ internal fun RobotSession.guardDog() = runActivity("Guard dog", 1) {
     result(!caught);describeActivity(if(caught) "Cozmo caught the cube!" else "You got away with it!")
 }
 internal fun RobotSession.bouncer() = runActivity("Bouncer", 1) {
-    val id=robot.cubeVision?.poses?.firstOrNull { freshCube(it.cubeId)!=null }?.cubeId ?: error("Show a learned cube marker first")
+    val id=(robot.cubeVision?.poses?.firstOrNull { freshCube(it.cubeId)!=null } ?: searchForCube())?.cubeId
+        ?: error("Couldn't find a cube for Bouncer")
     check(liftTo(32f)) { "Lift could not lower" }
     describeActivity("Gently slide the cube toward Cozmo. He will push it back when it reaches him.")
     var returns=0

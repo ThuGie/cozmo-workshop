@@ -72,7 +72,12 @@ internal class LiveRobot(
             android.os.Build.HARDWARE in setOf("ranchu","goldfish")
     } == true
     private val soundSettings=context?.getSharedPreferences("workshop",0)
-    var sharpCamera by mutableStateOf(soundSettings?.getBoolean("sharp-camera",true) ?: true); private set
+    private val cameraPreference=run {
+        if(soundSettings?.getInt("camera-stream-schema",0)!=1) soundSettings?.edit()
+            ?.putBoolean("sharp-camera",false)?.putInt("camera-stream-schema",1)?.apply()
+        soundSettings?.getBoolean("sharp-camera",false) ?: false
+    }
+    var sharpCamera by mutableStateOf(cameraPreference); private set
     fun useSharpCamera(enabled: Boolean) {
         sharpCamera=enabled;soundSettings?.edit()?.putBoolean("sharp-camera",enabled)?.apply()
         if(connected) offer(0x66,byteArrayOf(if(enabled && !colorOverride) 0 else 1))
@@ -141,6 +146,7 @@ internal class LiveRobot(
     var robotClock by mutableStateOf(0L);private set
     var cameraClock by mutableStateOf(0L);private set
     var cameraRecovery by mutableStateOf("Waiting for camera stream");private set
+    var cameraDecoderStatus by mutableStateOf("No camera chunks");private set
     val cameraReadiness get()=when {
         !cameraEnabled->"Camera disabled"
         cameraPackets==0->"No camera packets received"
@@ -535,8 +541,6 @@ internal class LiveRobot(
                         cameraRequestAt=now();cameraAttempts=0
                         offer(0x4c, byteArrayOf(1, 4))
                         offer(0x66, byteArrayOf(if(sharpCamera && !colorOverride) 0 else 1))
-                        // Valid initial exposure from the 3.6.6 vision configuration.
-                        offer(0x57,little(7).putFloat(1f).putShort(16).put(1).array())
                     }
                     offer(0x81, little(12).putInt(0x80000001.toInt()).putInt(1).put(0).put(0).putShort(0).array())
                     offer(0x9f)
@@ -574,9 +578,12 @@ internal class LiveRobot(
                 packet.id == 0xf1 && packet.data.size >= 12 -> audioFramesPlayed = packet.data.reader().getInt(8)
                 packet.id == 0xf2 && firmware.isNotEmpty() -> {
                     cameraPackets++
-                    camera.append(packet.data)?.let {
+                    val decoded=camera.append(packet.data)
+                    cameraDecoderStatus=camera.status
+                    decoded?.let {
+                    image=it
                     cameraClock=camera.lastFrameTimestamp
-                    val observer=cameraPoses.at(cameraClock) ?: cameraPoses.stationary(camera.frameArrivedAt,now())
+                    val observer=runCatching { cameraPoses.at(cameraClock) ?: cameraPoses.stationary(camera.frameArrivedAt,now()) }.getOrNull()
                     cameraPoseStatus=cameraPoses.matchMode
                     decodedCameraFrames++;cameraImageAt=observer?.at ?: camera.frameArrivedAt
                     cameraPoseMatched=observer!=null
@@ -688,7 +695,7 @@ internal class LiveRobot(
                     break
                 }
                 if(connected && retryCameraRequested.getAndSet(false)) {
-                    cameraAttempts=0;cameraRequestAt=time
+                    cameraAttempts=0;cameraRequestAt=time;camera.reset()
                     cameraRecovery="Restarting requested camera stream"
                     offer(0x4c,byteArrayOf(1,4));offer(0x66,byteArrayOf(if(sharpCamera && !colorOverride) 0 else 1))
                     offer(0x81,little(12).putInt(0x80000001.toInt()).putInt(1).put(0).put(0).putShort(0).array())
@@ -697,6 +704,7 @@ internal class LiveRobot(
                     (!cameraFresh || cameraCalibration==null)) {
                     cameraAttempts++;cameraRequestAt=time
                     if(!cameraFresh) {
+                        camera.reset()
                         // Color was the previously working stream; try it if sharper mono fails.
                         val color=decodedCameraFrames==0 || !sharpCamera || colorOverride
                         cameraRecovery=if(color) "Retrying camera in color" else "Restarting camera stream"

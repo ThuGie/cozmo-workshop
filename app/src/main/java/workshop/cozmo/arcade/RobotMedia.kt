@@ -148,6 +148,10 @@ internal enum class SoundCue(val title: String, val mood: Mood) {
     }, System.nanoTime().toInt())
 }
 internal class CameraAssembler {
+    var status="Waiting for first image chunk";private set
+    private var frameWidth=320
+    private var frameHeight=240
+    fun reset() { completed=null;next=0;count=0;bytes.reset();status="Restarting image assembly" }
     var lastFrameTimestamp=0L;private set
     var frameArrivedAt=0L;private set
     var nativeWidth=0;private set
@@ -162,7 +166,7 @@ internal class CameraAssembler {
     private val bytes = ByteArrayOutputStream()
 
     fun append(payload: ByteArray): Bitmap? {
-        if (payload.size < 20) return null
+        if (payload.size < 20) { status="Camera chunk header is truncated";return null }
         val header = payload.reader()
         val timestamp=header.int.toLong() and 0xffffffffL
         val id = header.int
@@ -173,7 +177,12 @@ internal class CameraAssembler {
         val index = header.u8()
         header.short
         val length = header.u16()
-        if ((total != 0 && index >= total) || length != header.remaining() || index==0 && resolution != 4) return null
+        if ((total != 0 && index >= total) || length != header.remaining()) { status="Camera chunk length or sequence is invalid";return null }
+        if(index==0) {
+            val size=when(resolution) { 0->16 to 16;1->40 to 30;2->80 to 60;3->160 to 120;4->320 to 240;5->400 to 296;6->640 to 480;else->null }
+            if(size==null) { status="Unsupported camera resolution $resolution";return null }
+            frameWidth=size.first;frameHeight=size.second
+        }
         if(index==0 && completed?.let { (id-it).toInt()<=0 }==true) return null
         if (index == 0) {
             lastFrameTimestamp=timestamp
@@ -186,31 +195,32 @@ internal class CameraAssembler {
         }
         // Some firmware reports the chunk count only in the final chunk.
         if (id != frame || index != next || count != 0 && total != 0 && count != total ||
-            bytes.size() + length > 320 * 240 * 3) return null
+            bytes.size() + length > frameWidth * frameHeight * 3) { status="Camera frame lost a chunk";return null }
         if (total > 0) count = total
         bytes.write(payload, 20, length)
         next++
-        if (count == 0 || next != count) return null
+        if (count == 0 || next != count) { status="Receiving image $id: $next/${if(count==0) "?" else count} chunks";return null }
         val data = bytes.toByteArray()
         val jpeg = when (frameEncoding) {
             5, 6, 7 -> data
-            8, 9 -> minimizedJpeg(data) ?: return null
-            else -> return null
+            8, 9 -> minimizedJpeg(data,frameWidth,frameHeight) ?: run { status="Invalid minimized JPEG";return null }
+            else -> { status="Unsupported camera encoding $frameEncoding";return null }
         }
-        val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
+        val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: run { status="JPEG decode failed: encoding $frameEncoding, ${jpeg.size} bytes";return null }
+        status="Decoded image $id (${bitmap.width}x${bitmap.height})"
         completed=id;nativeWidth=bitmap.width;nativeHeight=bitmap.height
         color=when(frameEncoding) { 5->false;6,7->true;else->data.firstOrNull()?.toInt()!=0 }
-        return if (bitmap.width == 160 && bitmap.height == 240) Bitmap.createScaledBitmap(bitmap, 320, 240, true)
+        return if (bitmap.width == frameWidth/2 && bitmap.height == frameHeight) Bitmap.createScaledBitmap(bitmap, frameWidth, frameHeight, true)
         else bitmap
     }
 
-    private fun minimizedJpeg(data: ByteArray): ByteArray? {
+    private fun minimizedJpeg(data: ByteArray,fullWidth: Int,height: Int): ByteArray? {
         if (data.size < 2) return null
         val color = data[0].toInt() != 0
         val header = CameraHeaders.header(color)
-        val width = if (color) 160 else 320
-        header[0x5e] = 0
-        header[0x5f] = 240.toByte()
+        val width = if (color) fullWidth/2 else fullWidth
+        header[0x5e] = (height shr 8).toByte()
+        header[0x5f] = height.toByte()
         header[0x60] = (width shr 8).toByte()
         header[0x61] = width.toByte()
         val last = data.indexOfLast { it.toInt() != -1 }

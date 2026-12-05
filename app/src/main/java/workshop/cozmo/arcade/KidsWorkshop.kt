@@ -242,7 +242,11 @@ private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
                     },style=MaterialTheme.typography.bodyMedium)
                 }
             }
-            if(playing && (!robot.cameraFresh || !robot.detection.fresh)) Text("I’m waiting for my camera. Ask a grown-up to check my view.",style=MaterialTheme.typography.bodyMedium)
+            if(playing && (!robot.cameraFresh || !robot.detection.fresh)) {
+                Text(if(!robot.cameraFresh) robot.cameraReadiness else robot.visionStatus,style=MaterialTheme.typography.bodyMedium)
+                if(!robot.cameraFresh) Text("${robot.cameraPackets} camera packets, ${robot.decodedCameraFrames} images. ${robot.cameraDecoderStatus}",style=MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick=robot::retryCamera) { Text("Restart camera") }
+            }
             if(!session.autonomous && robot.connected && session.activity!="Paused") Text(session.activity,style=MaterialTheme.typography.bodyMedium)
             if(robot.connected && !safe) Text(when {
                 !robot.telemetryFresh->"Waiting for Cozmo…"

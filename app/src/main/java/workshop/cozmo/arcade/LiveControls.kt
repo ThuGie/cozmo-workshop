@@ -52,6 +52,12 @@ internal fun CameraPanel(robot: LiveRobot) {
             else Image(image.asImageBitmap(), "Live view from Cozmo’s camera", Modifier.fillMaxSize())
         }
     }
+    if(robot.connected && image==null) {
+        Text(robot.cameraReadiness,style=MaterialTheme.typography.bodyMedium)
+        Text("Camera packets: ${robot.cameraPackets} - decoded images: ${robot.decodedCameraFrames}",style=MaterialTheme.typography.bodySmall)
+        Text(robot.cameraDecoderStatus,style=MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick=robot::retryCamera) { Text("Restart camera") }
+    }
     if (robot.groundedSceneLabels.isNotEmpty()) Text("Scene: " + robot.groundedSceneLabels.joinToString())
     val observed = robot.detection
     if (observed.fresh) {

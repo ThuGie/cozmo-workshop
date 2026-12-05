@@ -18,6 +18,10 @@ internal class ChargerHome(private val prefs: android.content.SharedPreferences)
     private var samples=0
     private var lastStickerAt=0L
     private var candidateProfile: Triple<Double,Double,Double>?=null
+    private var visualCandidate: Pair<MapPoint,Double>?=null
+    private var visualSamples=0
+    var visualSeenAt=0L;private set
+    private fun angle(value: Double)=atan2(sin(value),cos(value))
     init {
         if(prefs.getInt("dock-calibration-schema",0)!=2) {
             prefs.edit().remove("dock-marker-forward").remove("dock-marker-side").remove("dock-marker-heading").apply()
@@ -26,31 +30,55 @@ internal class ChargerHome(private val prefs: android.content.SharedPreferences)
     val visuallyCalibrated get()=prefs.getInt("dock-calibration-schema",0)==2 && prefs.contains("dock-marker-forward")
     fun observeSticker(seen: ChargerObservation?,world: LocalWorld,now: Long) {
         if(seen==null || seen.at==lastStickerAt || now-seen.at !in 0..650) return
+        if(seen.at-lastStickerAt>700) { visualCandidate=null;visualSamples=0;candidateProfile=null;samples=0 }
         lastStickerAt=seen.at
-        val (marker,angle)=seen.worldPose() ?: return
-        val c=cos(angle);val sn=sin(angle)
+        val (marker,markerHeading)=seen.worldPose() ?: return
+        val c=cos(markerHeading);val sn=sin(markerHeading)
         val current=anchor
         if(current!=null && calibratedFromContact && current.generation==world.generation &&
             !visuallyCalibrated && now-current.at<90000 && travel<450) {
             val dx=current.position.x-marker.x;val dy=current.position.y-marker.y
             val f=dx*c+dy*sn;val side=-dx*sn+dy*c
-            val rotation=atan2(sin(current.heading-angle),cos(current.heading-angle))
+            val rotation=atan2(sin(current.heading-markerHeading),cos(current.heading-markerHeading))
             val before=candidateProfile
-            if(before==null || hypot(f-before.first,side-before.second)>10 || abs(rotation-before.third)>.1) {
+            if(before==null || hypot(f-before.first,side-before.second)>10 || abs(angle(rotation-before.third))>.1) {
                 candidateProfile=Triple(f,side,rotation);samples=1
-            } else samples++
-            if(samples>=4 && hypot(f,side)<200) {
-                prefs.edit().putFloat("dock-marker-forward",f.toFloat()).putFloat("dock-marker-side",side.toFloat())
-                    .putFloat("dock-marker-heading",rotation.toFloat()).putInt("dock-calibration-schema",2).apply()
+            } else {
+                samples++
+                candidateProfile=Triple(before.first+(f-before.first)/samples,before.second+(side-before.second)/samples,
+                    angle(before.third+angle(rotation-before.third)/samples))
+            }
+            val average=candidateProfile!!
+            if(samples>=4 && hypot(average.first,average.second)<200) {
+                prefs.edit().putFloat("dock-marker-forward",average.first.toFloat()).putFloat("dock-marker-side",average.second.toFloat())
+                    .putFloat("dock-marker-heading",average.third.toFloat()).putInt("dock-calibration-schema",2).apply()
+                visualSeenAt=seen.at
                 status="Charger sticker calibrated from confirmed dock position"
             }
-        } else if(current==null && visuallyCalibrated) {
+        } else if(visuallyCalibrated) {
             val f=prefs.getFloat("dock-marker-forward",0f).toDouble()
             val side=prefs.getFloat("dock-marker-side",0f).toDouble()
             val rotation=prefs.getFloat("dock-marker-heading",0f).toDouble()
-            anchor=Anchor(MapPoint(marker.x+c*f-sn*side,marker.y+sn*f+c*side),angle+rotation,world.generation,now)
-            previous=null;travel=0.0;calibratedFromContact=false
-            status="Home reacquired from charger sticker"
+            val position=MapPoint(marker.x+c*f-sn*side,marker.y+sn*f+c*side)
+            val heading=angle(markerHeading+rotation)
+            val before=visualCandidate
+            if(before==null || hypot(position.x-before.first.x,position.y-before.first.y)>12 || abs(angle(heading-before.second))>.08) {
+                visualCandidate=position to heading;visualSamples=1
+            } else {
+                visualSamples++
+                visualCandidate=MapPoint(before.first.x+(position.x-before.first.x)/visualSamples,
+                    before.first.y+(position.y-before.first.y)/visualSamples) to angle(before.second+angle(heading-before.second)/visualSamples)
+            }
+            if(visualSamples>=3) {
+                val confirmed=visualCandidate!!
+                visualSeenAt=seen.at
+                if(current==null || hypot(confirmed.first.x-current.position.x,confirmed.first.y-current.position.y)>20 ||
+                    abs(angle(confirmed.second-current.heading))>.06) {
+                    anchor=Anchor(confirmed.first,confirmed.second,world.generation,now)
+                    previous=null;travel=0.0;calibratedFromContact=false
+                    status=if(current==null) "Home reacquired from charger sticker" else "Home position corrected from charger sticker"
+                }
+            }
         }
     }
     fun forgetStickerCalibration() {
@@ -60,6 +88,7 @@ internal class ChargerHome(private val prefs: android.content.SharedPreferences)
     }
     fun invalidate(reason: String) {
         anchor=null;previous=null;travel=0.0;wasOnCharger=false;calibratedFromContact=false;samples=0;candidateProfile=null
+        visualCandidate=null;visualSamples=0;visualSeenAt=0L
         status="Home unknown · $reason"
     }
     fun observe(state: Telemetry,world: LocalWorld,now: Long) {
@@ -148,15 +177,18 @@ internal suspend fun RobotSession.navigateToPose(goal: MapPoint,heading: Double,
 internal fun RobotSession.findHome() {
     if(robot.telemetry?.onCharger==true) { describeActivity("Already home");return }
     runActivity("Find home") {
-        if(!home.available(navigationWorld)) {
+        if(!home.available(navigationWorld) || home.visuallyCalibrated && SystemClock.elapsedRealtime()-home.visualSeenAt>1500) {
             check(home.visuallyCalibrated) { "Charger sticker needs calibration. Start on the charger once, then let Cozmo learn its view." }
             describeActivity("Looking for the charger sticker")
             val searchToken=actionEpoch
-            val start=robot.telemetry?.heading ?: error("Robot state lost")
+            val state=robot.telemetry ?: error("Robot state lost")
+            val remembered=home.anchor?.position
+            val start=remembered?.let { atan2(it.y-state.y,it.x-state.x) } ?: state.heading.toDouble()
+            val searchStarted=SystemClock.elapsedRealtime()
             try {
                 for(offset in listOf(0.0,.6,-.6,1.2,-1.2,2.1,-2.1,3.0)) {
                     check(headTo(-.1f)) { "Couldn't look for home" }
-                    if(offset!=0.0) {
+                    if(offset!=0.0 || remembered!=null) {
                         val end=SystemClock.elapsedRealtime()+3500
                         while(SystemClock.elapsedRealtime()<end) {
                             check(owns(searchToken,ControlOwner.ACTIVITY) && robot.telemetryFresh && robot.telemetry?.blocked==false) { "Home search interrupted" }
@@ -167,10 +199,10 @@ internal fun RobotSession.findHome() {
                         }
                     }
                     robot.stop()
-                    if(waitUntil(1600) { home.available(navigationWorld) }) break
+                    if(waitUntil(1600) { home.available(navigationWorld) && home.visualSeenAt>searchStarted }) break
                 }
             } finally { if(owns(searchToken,ControlOwner.ACTIVITY)) robot.stop() }
-            check(home.available(navigationWorld)) { "Charger sticker not found. Place Cozmo where he can see it and retry." }
+            check(home.available(navigationWorld) && home.visualSeenAt>searchStarted) { "Charger sticker not found. Place Cozmo where he can see it and retry." }
         }
         check(heldCubeId==null) { "Put down the held cube before returning home" }
         val anchor=home.anchor ?: error("Home position lost")

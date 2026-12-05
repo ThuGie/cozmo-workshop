@@ -506,7 +506,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         else -> Mood.CURIOUS
     }
     private fun play(behavior: Behavior) {
-        if(behavior==Behavior.REST && movement && returnHomeToRest && home.available(worldModel) &&
+        if(behavior==Behavior.REST && movement && returnHomeToRest && (home.available(worldModel) || home.visuallyCalibrated) &&
             robot.telemetry?.onCharger==false && heldCubeId==null) {
             findHome();return
         }
@@ -1002,10 +1002,17 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 if(!lease.valid(token,ControlOwner.ACTIVITY)) throw CancellationException("Control changed")
                 lastAction = ActionOutcome.Failed(title, failure.message ?: "Activity interrupted")
                 robot.stop()
-                policy.defer(Behavior.CUBE_PLAY,SystemClock.elapsedRealtime()+5000)
-                policy.defer(Behavior.PLACE_CUBE,SystemClock.elapsedRealtime()+15000)
-                policy.defer(Behavior.IDENTIFY,SystemClock.elapsedRealtime()+15000)
-                emotions.event("PickingOrPlacingActionFailedWithAbort")
+                val failedAt=SystemClock.elapsedRealtime()
+                val cubeActivity=CubeTrick.entries.any { it.title==title } || title in setOf("Feeding","Pounce on motion","Guard dog","Bouncer")
+                if(cubeActivity) {
+                    policy.defer(Behavior.CUBE_PLAY,failedAt+15000)
+                    policy.defer(Behavior.PLACE_CUBE,failedAt+15000)
+                    policy.defer(Behavior.IDENTIFY,failedAt+15000)
+                    emotions.event("PickingOrPlacingActionFailedWithAbort")
+                } else if(title=="Find home") {
+                    policy.defer(Behavior.REST,failedAt+120000)
+                    emotions.event("DrivingActionFailedWithAbort")
+                }
                 describeActivity(failure.message ?: "Activity interrupted")
                 vocal(VoiceIntent.CONFUSED,Mood.SAD)
                 uncertainLoad=heldCubeId!=null

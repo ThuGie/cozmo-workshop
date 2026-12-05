@@ -158,6 +158,7 @@ internal class LiveRobot(
         else->"Camera ready"
     }
     var cameraSourceSize by mutableStateOf("Waiting for image");private set
+    var lastCameraDecodeMs=0L;private set
     var cameraPackets by mutableStateOf(0); private set
     var decodedCameraFrames by mutableStateOf(0); private set
     var cameraImageAt by mutableStateOf(0L); private set
@@ -336,7 +337,14 @@ internal class LiveRobot(
         }
     }
 
-    fun setHead(angle: Float) = position(0x37, angle.coerceIn(RobotMotion.MIN_HEAD,RobotMotion.MAX_HEAD))
+    var lastHeadTarget: Float?=null;private set
+    fun setHead(angle: Float): Boolean {
+        if(!angle.isFinite()) return false
+        val target=angle.coerceIn(RobotMotion.MIN_HEAD,RobotMotion.MAX_HEAD)
+        val accepted=position(0x37,target)
+        if(accepted) lastHeadTarget=target
+        return accepted
+    }
     var lastLiftTarget by mutableStateOf<Float?>(null);private set
     fun setLift(height: Float): Boolean {
         if(!height.isFinite()) return false
@@ -565,7 +573,9 @@ internal class LiveRobot(
                         state.getFloat(60), state.getFloat(64), state.getFloat(68),
                         (0..3).map { state.getShort(80 + it * 2).toInt() and 65535 },
                         state.getShort(88).toInt() and 65535, state.getInt(4),state.getInt(8))
-                    lastState = now()
+                    val receivedAt=now()
+                    if(lastState>0 && receivedAt-lastState>180) android.util.Log.w("CozmoTransport","RobotState gap ${receivedAt-lastState} ms; camera decode ${lastCameraDecodeMs} ms")
+                    lastState = receivedAt
                     telemetryAt = lastState
                     robotClock=state.getInt(0).toLong() and 0xffffffffL
                     telemetry?.let { cameraPoses.add(robotClock,it,lastState) }
@@ -588,7 +598,10 @@ internal class LiveRobot(
                 packet.id == 0xf1 && packet.data.size >= 12 -> audioFramesPlayed = packet.data.reader().getInt(8)
                 packet.id == 0xf2 && firmware.isNotEmpty() -> {
                     cameraPackets++
+                    val decodeStarted=now()
                     val decoded=camera.append(packet.data)
+                    lastCameraDecodeMs=now()-decodeStarted
+                    if(lastCameraDecodeMs>100) android.util.Log.w("CozmoTransport","Camera decoding held socket loop for $lastCameraDecodeMs ms")
                     cameraDecoderStatus=camera.status
                     decoded?.let {
                     image=it

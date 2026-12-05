@@ -45,7 +45,6 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private val lastCubeMotion = mutableMapOf<Int,Long>()
     private var lastCubeReaction = 0L
     private var lastHandReaction = 0L
-    private var lastMotionReaction = 0L
     private var lastVisualStall = 0L
     private var lastSeenHand: HandObservation? = null
     private var expression by mutableStateOf(Mood.CURIOUS)
@@ -159,7 +158,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         trace(event.toString())
     }
     var traces by mutableStateOf<List<String>>(emptyList()); private set
-    fun trace(message: String) { traces = (listOf("${SystemClock.elapsedRealtime()}: $message") + traces).take(80) }
+    fun trace(message: String) { android.util.Log.i("CozmoBehavior",message);traces = (listOf("${SystemClock.elapsedRealtime()}: $message") + traces).take(80) }
     fun start() {
         if (active) {
             if(wakingUp) return
@@ -336,13 +335,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     cancelActions(ControlOwner.AUTONOMY)
                     play(Behavior.HAND)
                 }
-                val nearby=detection?.nearbyMotion
-                if(autonomous && !wakingUp && heldCubeId==null && hand==null && nearby!=null &&
-                    now-lastMotionReaction>6000 && now-nearby.at in 0..650) {
-                    lastMotionReaction=now
-                    cancelActions(ControlOwner.AUTONOMY)
-                    play(Behavior.MOTION)
-                }
+                // Unclassified image motion is considered by the idle policy below.
+                // It must not cancel an in-progress head survey or full lift stretch.
                 if (world.safe && state!=null) {
                     worldModel.observeFrame(robot.cubeVision?.poses.orEmpty(),now,heldCubeId)
                     worldModel.observeObstacles(detection?.obstacles.orEmpty(),now)
@@ -645,6 +639,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 }
             }
             if (behavior == Behavior.EXPLORE && movement) {
+                if(heldCubeId==null && (robot.telemetry?.liftHeight ?: 32f)>40f) {
+                    check(liftTo(RobotMotion.MIN_LIFT)) { "Couldn't lower the empty lift before exploring" }
+                }
                 check(headTo(-.36f)) { "Couldn't look down at the floor before exploring" }
                 delay(180)
                 if(!robot.cameraFresh || !robot.detection.fresh || robot.cameraCalibration==null || !robot.detection.navigationReady) {
@@ -926,7 +923,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         if(!lease.valid(token,ControlOwner.AUTONOMY)) throw CancellationException("Control changed")
                         val state=robot.telemetry ?: error("Departure state lost")
                         val yaw=kotlin.math.atan2(kotlin.math.sin((state.heading-origin.heading).toDouble()),kotlin.math.cos((state.heading-origin.heading).toDouble()))
-                        check(robot.telemetryFresh && !state.pickedUp && !state.falling) { "Departure interrupted by robot state" }
+                        check(robot.telemetryFresh) { "Departure stopped: telemetry is ${SystemClock.elapsedRealtime()-robot.telemetryAt} ms old" }
+                        check(!state.pickedUp && !state.falling) { "Departure stopped: pickedUp=${state.pickedUp}, falling=${state.falling}" }
                         check(kotlin.math.abs(yaw)<.12) { "Departure drifted sideways; check the ramp" }
                         delay(40)
                     }
@@ -968,7 +966,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         val state = robot.telemetry ?: return "waiting for telemetry"
         return when {
             !robot.connected -> "connection lost"
-            !robot.telemetryFresh -> "telemetry stopped arriving"
+            !robot.telemetryFresh -> "telemetry ${SystemClock.elapsedRealtime()-robot.telemetryAt} ms old"
             state.pickedUp -> "picked up"
             state.falling -> "fall detected"
             state.cliff -> "cliff sensor triggered"
@@ -1077,7 +1075,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         val target=angle.coerceIn(RobotMotion.MIN_HEAD,RobotMotion.MAX_HEAD)
         check(robot.setHead(target)) { "Head command was rejected" }
         var stable=0;var observed=0L;var previous: Float?=null
-        return waitUntil(3000) {
+        val reached=waitUntil(3000) {
             if(robot.telemetryAt>requestedAt && robot.telemetryAt!=observed) {
                 observed=robot.telemetryAt
                 val actual=robot.telemetry?.headAngle
@@ -1087,6 +1085,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             }
             stable>=3
         }
+        if(!reached) trace("Head target $target rad not reached: actual=${robot.telemetry?.headAngle}; state age=${SystemClock.elapsedRealtime()-robot.telemetryAt} ms; requested=${robot.lastHeadTarget}")
+        return reached
     }
     fun sleep() {
         pause("Sleeping · resume Freeplay to wake")

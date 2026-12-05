@@ -196,6 +196,10 @@ internal class CameraAssembler {
         // Some firmware reports the chunk count only in the final chunk.
         if (id != frame || index != next || count != 0 && total != 0 && count != total ||
             bytes.size() + length > frameWidth * frameHeight * 3) { status="Camera frame lost a chunk";return null }
+        // Firmware 2457 supplies count and capture time on the final chunk;
+        // earlier chunks can legitimately contain zero in both fields.
+        // Only accept metadata after this chunk's image ID/order was validated.
+        if (timestamp != 0L) lastFrameTimestamp=timestamp
         if (total > 0) count = total
         bytes.write(payload, 20, length)
         next++

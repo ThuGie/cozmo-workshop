@@ -38,6 +38,12 @@ private suspend fun RobotSession.result(humanWon: Boolean) =
 private suspend fun RobotSession.quickTap(friend: Boolean) = coroutineScope {
     var human = 0; var cozmo = 0; var second = 0
     var skill = settings.getInt("skill-quicktap", 1).coerceIn(0, 5)
+    val ownCube=robot.cubeIds.first()
+    check(headTo(-.15f) && liftTo(55f)) { "Couldn't prepare the lift for Quick Tap" }
+    if(freshCube(ownCube)!=null) {
+        describeActivity("Cozmo is lining up his tapping cube")
+        approachCube(ownCube,55.0)
+    }
     describeActivity("Place cube 1 directly beneath Cozmo's lift. You use cube 2${if (friend) "; your friend uses cube 3" else ""}. Match colors to tap; different colors mean wait.")
     robot.lightCube(0,0xffffff);robot.lightCube(1,0x48ff99)
     if(friend) robot.lightCube(2,0xffcc22)
@@ -312,27 +318,55 @@ internal fun RobotSession.fistBump() = runActivity("Fist bump", 1) {
     liftTo(32f); describeActivity("Fist bump!")
 }
 internal fun RobotSession.peekaboo() = runActivity("Peekaboo", 1) {
+    suspend fun seeFace(present: Boolean, duration: Long): Boolean {
+        var first=0L;var previous=0L;var samples=0
+        return waitUntil(12000) {
+            val observed=robot.detection
+            if(robot.cameraFresh && observed.facesFresh && SystemClock.elapsedRealtime()-observed.faceAt in 0..1000) {
+                if(observed.faceAt!=previous) {
+                    previous=observed.faceAt
+                    if((observed.faces>0)==present) {
+                        if(first==0L) first=observed.faceAt
+                        samples++
+                    } else { first=0; samples=0 }
+                }
+            } else { first=0;samples=0 }
+            samples>=2 && previous-first>=duration
+        }
+    }
     describeActivity("Let Cozmo see your face")
-    check(waitUntil(12000) { robot.detection.fresh && robot.detection.facesFresh && robot.detection.faces > 0 }) { "No face seen." }
+    check(seeFace(true,200)) { "No steady face seen." }
     describeActivity("Hide your face")
-    check(waitUntil(12000) { robot.detection.fresh && robot.detection.facesFresh && robot.detection.faces == 0 }) { "Your face is still visible." }
-    cue(Mood.CURIOUS, Behavior.LOOK)
+    check(seeFace(false,650)) { "Your face is still visible." }
+    performReaction(Reactions.curious)
     describeActivity("Come back into view!")
-    check(waitUntil(12000) { robot.detection.fresh && robot.detection.facesFresh && robot.detection.faces > 0 }) { "Couldn't see your face again." }
+    check(seeFace(true,200)) { "Couldn't see your face again." }
     vocal(VoiceIntent.SURPRISE,Mood.SURPRISED); care.apply("PeekAboo")
     describeActivity("Peekaboo! I see you.")
 }
 
 internal fun RobotSession.guardDog() = runActivity("Guard dog", 1) {
     val id=robot.cubeIds.firstOrNull() ?: error("Connect a cube")
+    check(headTo(-.15f)) { "Couldn't look for the guarding cube" }
+    if(freshCube(id)!=null) {
+        check(liftTo(55f)) { "Couldn't prepare to guard the cube" }
+        approachCube(id,55.0)
+    }
     describeActivity("Place cube 1 beneath the lift. Try to take it while Cozmo guards it.")
     check(liftTo(55f)) { "Lift could not reach its position" }
+    val guarded=freshCube(id)?.let { navigationWorld.cubeCenter(it) }
     val motion=robot.lastCubeMovement(id)?.at ?: 0
     cue(Mood.CURIOUS,Behavior.LOOK)
     check(waitUntil(15000) { robot.lastCubeMovement(id)?.let { it.at>motion && it.moving }==true }) { "No attempt to take the cube sensed" }
     val tapped=robot.tap?.second ?: 0
+    val started=SystemClock.elapsedRealtime()
     robot.setLift(32f)
     val caught=waitUntil(700) { robot.firstTapAfter(tapped,setOf(0))!=null }
+    if(!caught) check(waitUntil(1800) {
+        val pose=freshCube(id)?.takeIf { it.at>started }
+        val current=pose?.let { navigationWorld.cubeCenter(it) }
+        guarded!=null && current!=null && kotlin.math.hypot(current.x-guarded.x,current.y-guarded.y)>25
+    }) { "No confirmed catch or cube withdrawal; this attempt wasn't scored" }
     care.apply(if(caught) "GuardDogWin" else "GuardDogLose")
     result(!caught);describeActivity(if(caught) "Cozmo caught the cube!" else "You got away with it!")
 }
@@ -344,13 +378,27 @@ internal fun RobotSession.bouncer() = runActivity("Bouncer", 1) {
     repeat(5) {
         check(waitUntil(20000) { freshCube(id)?.let { it.forwardMm<105 && abs(it.rightMm)<30 }==true }) { "Cube did not reach Cozmo" }
         val before=freshCube(id) ?: error("Cube marker lost")
-        robot.drive(1,0);delay(180);robot.stop();delay(300)
-        val after=freshCube(id)
-        if(after!=null && after.forwardMm-before.forwardMm>5) returns++
-        cue(Mood.HAPPY);describeActivity("Confirmed returns: $returns")
+        val origin=navigationWorld.cubeCenter(before) ?: error("Cube position unavailable")
+        val heading=robot.telemetry?.heading?.toDouble() ?: error("Robot state lost")
+        val started=SystemClock.elapsedRealtime()
+        driveDistance(18f,1300)
+        var moved=false
+        waitUntil(1600) {
+            val after=freshCube(id)?.takeIf { it.at>started }
+            val position=after?.let { navigationWorld.cubeCenter(it) }
+            if(position!=null) {
+                val h=navigationWorld.mapHeading(heading)
+                moved=(position.x-origin.x)*kotlin.math.cos(h)+(position.y-origin.y)*kotlin.math.sin(h)>12
+            }
+            moved
+        }
+        if(moved) { returns++;vocal(VoiceIntent.DELIGHT,Mood.HAPPY) }
+        else vocal(VoiceIntent.CONFUSED,Mood.CURIOUS)
+        describeActivity("Confirmed returns: $returns")
         delay(700)
     }
-    care.apply("Pounce");describeActivity("Bouncer finished · $returns confirmed returns")
+    check(returns>0) { "No cube return was visually confirmed" }
+    care.apply("Pounce");describeActivity("Bouncer finished - $returns confirmed returns")
 }
 
 /** Independently authored siren and choreography; no stock recording is used. */

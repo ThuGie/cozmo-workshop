@@ -184,6 +184,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     lastCubeMotion.clear()
                     previousState=null
                     trace(if(robot.connected) "New connection; rebuilding observations" else "Connection lost; observations invalidated")
+                    if(robot.connected) vocal(VoiceIntent.CONNECT,Mood.HAPPY,interrupt=false)
                 }
                 val state = robot.telemetry
                 if (state?.pickedUp == true && previousState?.pickedUp != true) {
@@ -197,7 +198,13 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     record(ObservationEvent.LocalizationLost(now));robot.invalidateTracking();heldCubeId=null
                 }
                 if(state?.cliff==true && previousState?.cliff!=true) emotions.event("CliffDetected")
-                if (state?.falling == true && previousState?.falling != true) care.apply("Fall")
+                if (state?.falling == true && previousState?.falling != true) {
+                    care.apply("Fall")
+                    if(autonomous || busy || lease.owner==ControlOwner.MANUAL) {
+                        pause("Fall detected - place Cozmo safely on the floor and resume")
+                        vocal(VoiceIntent.PAIN,Mood.SURPRISED)
+                    }
+                }
                 if (robot.delocalizedAt > lastDelocalized) { lastDelocalized = robot.delocalizedAt; record(ObservationEvent.LocalizationLost(now)) }
                 if (robot.pokedAt > lastPoke) {
                     lastPoke=robot.pokedAt
@@ -300,7 +307,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     state?.pickedUp == false && !state.falling
                 if ((autonomous || busy || lease.owner==ControlOwner.MANUAL) && !world.safe && !crossingRamp) {
                     pause("Movement paused: ${safetyReason()}")
-                    if(world.fresh) vocal(VoiceIntent.ALARM,Mood.SURPRISED)
+                    if(world.fresh) vocal(if(state?.cliff==true) VoiceIntent.FEAR else VoiceIntent.ALARM,Mood.SURPRISED)
                 }
                 val hand = visibleHand()
                 if (autonomous && heldCubeId==null && !wakingUp && hand != null && now-lastHandReaction > 8000) {
@@ -398,7 +405,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     "You are curious, mischievous, fond of cubes and humans, and proudly tiny. " +
                     "Use a fun exclamation or playful thought, at most 12 words. " +
                     "No assistant language, stage directions or invented details. " +
-                    "Only call a ball a football if the supplied label actually says football. " +
+                    "Only call a ball a football if labels include football, soccer ball, or both soccer and ball. " +
                     "Say SKIP if nothing merits a comment. Recent things you said: ${spokenComments.takeLast(4)}",mood,facts,spontaneous=true)
                 // A slow model must never narrate an old scene or speak after Stop/takeover.
                 if(!personalityEnabled || !lease.valid(token,owner) || personalityFacts()?.key!=scene.key || robot.speaking) {

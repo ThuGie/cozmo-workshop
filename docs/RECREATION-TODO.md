@@ -50,3 +50,8 @@ The 0.3.1 source contains startup/departure race fixes, lift angle-to-height dec
 The active source pass adds original functional cube/charger markers, camera/pose timestamp history, separate perception workers, observed-floor mapping, velocity steering, wake retry/error states, measured stack geometry, first-audio-frame expression timing, Fire Truck, grounded subject-specific local comments and exportable health diagnostics. Download/setup and proper release signing are committed separately.
 
 Latest changes remain uncompiled, without new tests or a published APK. Hardware acceptance and original-animation/reachable-feature gaps remain in `reference/feature-matrix.md`. Tailscale support remains excluded.
+
+
+Additional source corrections: intentional cube approaches exclude only the identified cube footprint from obstacle blocking; Quick Tap/Guard Dog can align to a visible tapping cube; placement, Bouncer, Guard Dog and Peekaboo require fresh sensed outcomes. Face enrollment invalidates in-flight old frames after reset. Songs use first-packet timing and higher audio priority, and never decorate by lowering a held cube. Diagnostics include real head/lift/wheel values, raw edge readings and map runway.
+
+Remaining completion gates are substantive: full original release reachability/timing observations; complete original reaction-family routing/choreography reconciliation; reliable blank-surface perception and manipulation geometry under real lighting; verified departure, charger calibration/reacquisition/docking; full model download/install/inference; speaker listening; and the long Freeplay/locked-screen sessions. The source checkpoint must not be presented as a completed recreation or shipped as a verified release.

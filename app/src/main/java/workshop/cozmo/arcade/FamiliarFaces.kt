@@ -22,6 +22,7 @@ internal class FamiliarFaces(private val context: Context) {
     private var detector: FaceDetectorYN? = null
     private var recognizer: FaceRecognizerSF? = null
     private val lock = Any()
+    private var frameGeneration=0L
     @Volatile private var profiles = restore()
     private val enrollmentSamples=ArrayDeque<Pair<Long,FloatArray>>()
     @Volatile private var recent: Pair<Long, FloatArray>? = null
@@ -30,7 +31,8 @@ internal class FamiliarFaces(private val context: Context) {
     val names get() = profiles.keys.sorted()
     val needed get() = enrollmentEnabled || profiles.isNotEmpty()
 
-    fun scan(bitmap: Bitmap): FaceScan? {
+    fun scan(bitmap: Bitmap,capturedAt: Long=SystemClock.elapsedRealtime()): FaceScan? {
+        val token=synchronized(lock) { frameGeneration }
         return runCatching {
             if (detector == null || recognizer == null) {
                 check(OpenCVLoader.initLocal()) { "OpenCV unavailable" }
@@ -75,7 +77,8 @@ internal class FamiliarFaces(private val context: Context) {
                     } finally { face.release() }
                 }
                 synchronized(lock) {
-                    recent = descriptor?.let { SystemClock.elapsedRealtime() to it }
+                    if(token!=frameGeneration || SystemClock.elapsedRealtime()-capturedAt !in 0..1000) return@runCatching null
+                    recent = descriptor?.let { capturedAt to it }
                     if(!enrollmentEnabled || recent==null) enrollmentSamples.clear()
                     else {
                         val sample=recent!!
@@ -120,7 +123,7 @@ internal class FamiliarFaces(private val context: Context) {
         persist()
     }
 
-    fun clearFrame() = synchronized(lock) { recent = null;enrollmentSamples.clear() }
+    fun clearFrame() = synchronized(lock) { frameGeneration++;recent = null;enrollmentSamples.clear() }
 
     private fun persist() {
         val json = JSONObject()

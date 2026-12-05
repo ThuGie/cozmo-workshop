@@ -1,5 +1,7 @@
 package workshop.cozmo.arcade
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,21 +78,27 @@ internal fun RobotSession.sing(song: Song, sparked: Boolean = true) = runActivit
     check(song.unlockKey in care.unlocked) { "This song unlocks in a bonus box." }
     describeActivity("Cozmo sings ${song.title}")
     val performance=withContext(Dispatchers.Default) { songScores.render(song) }
-    if(!settings.getBoolean("muted",false)) robot.speakSamples(performance.frames)
-    val started=SystemClock.elapsedRealtime()
+    val token=actionEpoch
+    val playback=CompletableDeferred<Long>()
+    if(settings.getBoolean("muted",false)) playback.complete(SystemClock.elapsedRealtime())
+    else check(robot.speakSamples(performance.frames,priority=3,onStarted={ playback.complete(SystemClock.elapsedRealtime());Unit })) {
+        "The speaker is busy with a higher-priority sound"
+    }
+    val started=withTimeoutOrNull(1000) { playback.await() } ?: error("Robot audio transport did not start")
     for((i,at) in performance.cues.withIndex()) {
         val remaining=started+at-SystemClock.elapsedRealtime()
         if(remaining>0) delay(remaining)
+        check(owns(token,ControlOwner.ACTIVITY)) { "Song interrupted by control change" }
         val next=performance.cues.getOrNull(i+1) ?: performance.durationMs
         faceAt(Mood.HAPPY,if(i%2==0) -.3f else .3f,if(i%3==0) .7f else 1f,(next-at).coerceAtLeast(50))
         robot.setHead(if(i%2==0) .3f else .2f)
-        if(i%4==0) robot.setLift(if(i%8==0) 48f else 32f)
+        if(i%4==0 && heldCubeId==null) robot.setLift(if(i%8==0) 48f else 32f)
     }
     val tail=started+performance.durationMs-SystemClock.elapsedRealtime()
     if(tail>0) delay(tail)
     if(!settings.getBoolean("muted",false)) waitUntil(2000) { !robot.speaking }
     delay(35)
-    robot.setLift(32f)
+    if(heldCubeId==null) robot.setLift(32f)
     care.apply("CozmoSings",freeplay=!sparked)
     describeActivity("Finished ${song.title}")
 }

@@ -52,7 +52,7 @@ internal class HandVision(private val context: Context): AutoCloseable {
             }
         } catch(failure: Exception) {
             available=false
-            status="Hand vision retrying: ${failure.javaClass.simpleName}"
+            status="Hand vision retrying: ${failure.javaClass.simpleName}: ${failure.message.orEmpty().take(160)}"
             android.util.Log.w("CozmoVision",status,failure)
             runCatching { model?.close() };model=null;videoTimestamp=0L
             retryAt=android.os.SystemClock.elapsedRealtime()+5000

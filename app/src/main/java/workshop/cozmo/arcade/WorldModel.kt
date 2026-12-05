@@ -218,13 +218,19 @@ internal class LocalWorld {
             }
         }
     }
-    fun pathBlocked(robot: Telemetry,now: Long,distance: Double=140.0): Boolean {
+    fun pathBlocked(robot: Telemetry,now: Long,distance: Double=140.0,target: CubePose?=null): Boolean {
         val position=correction.point(robot.x.toDouble(),robot.y.toDouble())
         val heading=robot.heading+correction.rotation
         val c=cos(heading);val s=sin(heading)
+        val targetCenter=target?.takeIf { it.confidence>=.9 && now-it.at in 0..499 }?.let(::cubeCenter)
+        val targetHeight=target?.robotPoint(center=true)?.height
         return obstacles.values.any {
             val x=it.x-position.x;val y=it.y-position.y
-            now-it.at in 0..8000 && x*c+y*s in 0.0..distance && kotlin.math.abs(x*s-y*c)<it.radius+30
+            // Intentional cube contact may ignore only that fresh cube's footprint,
+            // not a corridor beyond it, a neighboring object or a taller obstacle.
+            val belongsToTarget=targetCenter!=null && targetHeight!=null &&
+                hypot(it.x-targetCenter.x,it.y-targetCenter.y)<=28 && it.height<=targetHeight+28
+            !belongsToTarget && now-it.at in 0..8000 && x*c+y*s in 0.0..distance && kotlin.math.abs(x*s-y*c)<it.radius+30
         }
     }
     private val visited = mutableMapOf<Pair<Int,Int>,Int>()

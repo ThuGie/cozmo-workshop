@@ -25,7 +25,7 @@ internal data class Detection(val faces: Int=0,val markers: Set<Int> = emptySet(
     val abruptChange: Boolean=false,val hands: List<HandObservation> = emptyList(),
     val nearbyMotion: MotionObservation?=null,val obstacles: List<VisualObstacle> = emptyList(),
     val navigationReady: Boolean=false,val facesFresh: Boolean=false,val handsFresh: Boolean=false,
-    val ground: List<GroundRegion> = emptyList()) {
+    val ground: List<GroundRegion> = emptyList(),val faceAt: Long=0L) {
     val fresh get()=measuredAt>0 && SystemClock.elapsedRealtime()-measuredAt in 0..650
 }
 
@@ -68,6 +68,8 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     private var labelTime=0L
     @Volatile private var labelling=false
     private var labelledAt=0L
+    private val broadSceneLabels=setOf("room","home","indoor","outdoor","fun","leisure","event","interaction",
+        "space","pattern","product","object","material","design","furniture","table","floor","wall")
     private var previousLabels=emptySet<String>()
     private var groundedLabels=emptyList<String>()
     private var petCandidate: PetObservation?=null
@@ -85,7 +87,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
         val handFresh=hands?.available==true && handAt>0 && now-handAt in 0..650
         result=fast.copy(faces=if(faceFresh) faceBatch.count else 0,
             tracks=if(faceFresh) faceBatch.tracks else emptyList(),familiar=if(faceFresh) faceBatch.names else emptyList(),
-            hands=if(handFresh) handBatch else emptyList(),facesFresh=faceFresh,handsFresh=handFresh,
+            hands=if(handFresh) handBatch else emptyList(),facesFresh=faceFresh,handsFresh=handFresh,faceAt=faceBatch.at,
             markers=if(now-courseAt in 0..1000) courseMarkers else emptySet(),
             tower=if(now-courseAt in 0..1000) courseTower else emptyList())
         status=geometryStatus
@@ -129,8 +131,8 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                         }
                     }
                 } catch(cancelled: CancellationException) { throw cancelled }
-                catch(failure: Exception) { geometryFailure(token,failure.javaClass.simpleName) }
-                catch(failure: LinkageError) { geometryFailure(token,failure.javaClass.simpleName) }
+                catch(failure: Exception) { geometryFailure(token,"${failure.javaClass.simpleName}: ${failure.message.orEmpty().take(160)}") }
+                catch(failure: LinkageError) { geometryFailure(token,"${failure.javaClass.simpleName}: ${failure.message.orEmpty().take(160)}") }
             }
         }
         if(handJob?.isCompleted!=false && received-handStarted>=150) {
@@ -146,7 +148,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
             faceStarted=received
             faceJob=scope.launch {
                 try {
-                    val recognized=if(people?.needed==true) people.scan(bitmap) else null
+                    val recognized=if(people?.needed==true) people.scan(bitmap,at) else null
                     val faces=recognized?.let { Faces(it.count,it.tracks,it.names,at) } ?: scanFaces(bitmap,at)
                     val pixels=IntArray(bitmap.width*bitmap.height)
                     bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
@@ -196,7 +198,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                 synchronized(lock) {
                     if(!closed && token==generation) {
                         labels=predictions.take(3).map { it.text }
-                        val confident=predictions.filter { it.confidence>=.8f }.map { it.text }.toSet()
+                        val confident=predictions.filter { it.confidence>=.8f && it.text.lowercase() !in broadSceneLabels }.map { it.text }.toSet()
                         groundedLabels=confident.intersect(previousLabels).take(3);previousLabels=confident;labelledAt=at
                         val label=predictions.firstOrNull { it.confidence>=.8f && it.text.lowercase() in setOf("cat","dog") }
                         val current=label?.let { PetObservation(if(it.text.equals("cat",true)) PetKind.CAT else PetKind.DOG,it.confidence,at) }

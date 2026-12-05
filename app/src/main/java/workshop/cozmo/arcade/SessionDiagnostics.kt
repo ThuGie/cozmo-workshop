@@ -33,6 +33,12 @@ internal fun SessionDiagnostics(session: RobotSession) {
         appendLine("Faces: fresh=${robot.detection.facesFresh}; count=${robot.detection.faces}")
         appendLine("Cubes: radio=${robot.cubeIds.size}; tracked=${robot.cubeVision?.poses?.size ?: 0}; ${robot.cubeVision?.status}")
         appendLine("Home: ${session.home.status}; ${robot.chargerVisionStatus}")
+        robot.cameraCalibration?.let { appendLine("Camera calibration: ${it.width}x${it.height}; fx=${it.fx}; fy=${it.fy}; cx=${it.cx}; cy=${it.cy}; distortion=${it.distortion}") }
+        robot.telemetry?.let {
+            appendLine("Motion: head=${it.headAngle} rad; lift=${it.liftHeight} mm; wheels=${it.leftWheel}/${it.rightWheel} mm/s; pitch=${it.pitch} rad")
+            appendLine("Edge sensors raw: ${it.cliffRaw}; touch=${it.touch}")
+            appendLine("Local map: generation=${session.navigationWorld.generation}; observed forward runway=${session.navigationWorld.runway(it,SystemClock.elapsedRealtime())} mm")
+        }
         appendLine("Speaker transport: sent=${robot.audioFramesSent}; consumed=${robot.audioFramesPlayed}")
         appendLine("Personality: installed=${session.companion.installed}; loaded=${session.companion.ready}; ${session.personalityStatus}")
         robot.telemetry?.let { appendLine("Sensors: voltage=${it.voltage}; pickedUp=${it.pickedUp}; cliff=${it.cliff}; falling=${it.falling}; contacts=${it.onCharger}; charging=${it.charging}; poseFrame=${it.poseFrame}/${it.poseOrigin}") }

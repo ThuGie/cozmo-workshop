@@ -22,7 +22,7 @@ private suspend fun RobotSession.cubeAfter(id: Int, after: Long, timeout: Long =
     }
     return result
 }
-private suspend fun RobotSession.driveDistance(mm: Float, maxMs: Long = 3500) {
+internal suspend fun RobotSession.driveDistance(mm: Float, maxMs: Long = 3500) {
     val token=actionEpoch
     val start=robot.telemetry ?: error("No robot state")
     val deadline=SystemClock.elapsedRealtime()+maxMs
@@ -76,7 +76,7 @@ internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0) {
             when {
                 abs(bearing)>0.09 -> { robot.driveVelocity(0f,(-bearing*2.8).toFloat().coerceIn(-1.2f,1.2f));stable=0 }
                 relative.forward>stopMm+8 -> {
-                    check(!navigationWorld.pathBlocked(robot.telemetry!!,now,80.0)) { "Approach blocked by an observed obstacle" }
+                    check(!navigationWorld.pathBlocked(robot.telemetry!!,now,80.0,target=pose)) { "Approach blocked by an observed obstacle" }
                     val speed=((relative.forward-stopMm)*1.3).toFloat().coerceIn(20f,75f)
                     robot.driveVelocity(speed,(-bearing*2.2).toFloat());stable=0
                 }
@@ -158,9 +158,22 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
         val lowered=cubeAfter(id,SystemClock.elapsedRealtime())
         driveDistance(-25f)
         val leftBehind=cubeAfter(id,SystemClock.elapsedRealtime())
-        check(leftBehind!=null && robot.telemetry!!.flags and 2==0 &&
+        check(leftBehind!=null && leftBehind.robotPoint(center=true)?.height?.let { it in 8.0..36.0 }==true &&
             (lowered!=null && leftBehind.forwardMm-lowered.forwardMm>10 ||
              raised!=null && leftBehind.robotPoint(center=true)?.let { placed -> raised.robotPoint(center=true)?.let { it.height-placed.height>8 } }==true)) { "Cube placement not visually confirmed" }
+        val settledAt=leftBehind.at
+        var stableFrames=0;var seenAt=settledAt
+        val center=navigationWorld.cubeCenter(leftBehind) ?: error("Placed cube position unavailable")
+        check(waitUntil(1600) {
+            val pose=freshCube(id)
+            if(pose!=null && pose.at>seenAt) {
+                seenAt=pose.at
+                val point=navigationWorld.cubeCenter(pose)
+                val height=pose.robotPoint(center=true)?.height
+                stableFrames=if(point!=null && height!=null && height in 8.0..36.0 && hypot(point.x-center.x,point.y-center.y)<12) stableFrames+1 else 0
+            }
+            stableFrames>=3
+        }) { "Placed cube did not settle on the floor" }
         confirmRelease(id)
     }
     when(trick) {

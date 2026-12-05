@@ -70,3 +70,10 @@ Physical evidence is pending: the user's robot battery is empty and charging. Th
 
 
 Carrying follow-up (0.3.9 source): positively identified carried-cube panels are masked out of static obstacle triangulation; the known original cube volume is removed after visually confirmed pickup, and fresh carried-cube volume is excluded from path blocking. This does not certify obscured ground as clear. Freeplay now displays the actual activity/detail rather than always claiming exploration. Physical evidence remains pending while the robot charges.
+
+
+## Exploration interruption follow-up (0.3.10–0.3.11)
+
+Raw image quadrilaterals no longer veto driving under an assumed cube size/distance. Measured cube poses and obstacle mapping still block routes, alongside cliff, freshness and progress interlocks. A positively identified held cube does not block itself. Optional LED association now skips currently tracked cubes and runs only when a radio cube is missing a fresh visual pose. An unsuccessful association backs off for five minutes instead of repeatedly interrupting Freeplay on unrelated rectangles; native cube-marker recognition continues on each geometry frame. This cooldown is a deliberate Workshop tuning choice, not a verified original-app value.
+
+0.3.10 compiled and signed locally; its GitHub build is being tracked separately. These changes do not prove physical exploration or lift performance. The robot remains unavailable for current physical observation while charging.

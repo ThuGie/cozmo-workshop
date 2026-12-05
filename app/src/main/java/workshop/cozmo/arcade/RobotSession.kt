@@ -15,6 +15,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val policy = BehaviorPolicy()
     val behaviorReason get()=policy.explanation
+    fun deferCubeIdentification(delayMs: Long) { policy.defer(Behavior.IDENTIFY,SystemClock.elapsedRealtime()+delayMs) }
     private val cubePlay=CubePlayMemory()
     val home=ChargerHome(prefs)
     var returnHomeToRest by mutableStateOf(prefs.getBoolean("home-at-rest",true)); private set
@@ -314,7 +315,10 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     state?.pickedUp == true, state?.unsafe == true, state?.charging == true,
                     state?.onCharger == true, detection?.faces ?: 0, detection?.familiar?.firstOrNull(),
                     robot.cubeIds.size, (robot.tap?.second ?: 0) / 1_000_000, robot.cubeVision?.poses?.any { now - it.at in 0..499 } == true, emotions.social, emotions.excitement, detection?.hands?.isNotEmpty() == true && now-lastHandReaction > 8000,
-                    robot.cubeVision?.visibleMarkers?.any { now-it.at<600 } == true && (robot.cubeVision?.unknownVisible ?: 0)>0 && robot.cubeIds.isNotEmpty(),
+                    robot.cubeVision?.visibleMarkers?.any { now-it.at in 0..599 } == true &&
+                        (robot.cubeVision?.unknownVisible ?: 0)>0 && robot.cubeIds.any { id ->
+                            robot.cubeVision?.poses.orEmpty().none { it.cubeId==id && now-it.at in 0..499 }
+                        },
                     state?.let { worldModel.nearest(it,now,robot.cubeIds)!=null } == true, heldCubeId!=null,now-lastSocialAt>60000,pet?.kind?.takeIf { it!=lastPetReacted },movingCube=robot.cubeMovements.values.any { it.moving && now-it.at in 0..500 && freshCube(it.objectId)!=null },nearbyMotion=detection?.nearbyMotion!=null,navigationReady=robot.cameraFresh && detection?.let { it.fresh && it.navigationReady }==true)
                 if(state!=null && world.fresh) {
                     home.observe(state,worldModel,now)
@@ -529,7 +533,6 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         }
         val token = lease.epoch
         activity = behavior.title
-        detail=""
         detail = ""
         if (behavior == Behavior.INVITE) {
             val games=OriginalGame.entries.filter { robot.cubeIds.size>=it.cubes }

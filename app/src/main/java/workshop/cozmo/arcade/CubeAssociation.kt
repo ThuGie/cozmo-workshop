@@ -57,6 +57,9 @@ internal suspend fun RobotSession.associateVisibleCubes(): Int {
         for((index,id) in robot.cubeIds.withIndex()) {
             safe()
             val type=robot.cubeType(id) ?: continue
+            // Native marker recognition runs continuously; do not interrupt a tracked
+            // cube just because another rectangle is visible elsewhere in the image.
+            if(freshCube(id)!=null) continue
             robot.cubeIds.indices.forEach { robot.lightCube(it,0) }
             delay(220)
             val dark=frameAfter(SystemClock.elapsedRealtime())
@@ -90,7 +93,12 @@ internal suspend fun RobotSession.associateVisibleCubes(): Int {
 }
 
 internal fun RobotSession.identifyCubes() = runActivity("Recognizing my cubes") {
+    // A failed LED association is not evidence that every visible rectangle is
+    // a cube. Back off this optional fallback while native recognition continues.
+    deferCubeIdentification(300000)
     val learned=associateVisibleCubes()
+    deferCubeIdentification(if(learned>0) 30000 else 300000)
+    trace("Cube LED association: $learned matched; native marker recognition remains active")
     describeActivity(if(learned>0) "Recognized $learned cube(s)" else "Looking for a clear view of my cubes")
     delay(350)
 }

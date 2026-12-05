@@ -37,6 +37,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     val cubes=context?.let(::CubeVision)
     val charger=context?.let(::ChargerVision)
     val people=context?.let(::FamiliarFaces)
+    @Volatile var carriedCubeId: Int?=null
     @Volatile var cameraMoving=false
     @Volatile var headAngle=0f
     @Volatile var calibration: CameraCalibration?=null
@@ -106,6 +107,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
         val head=headAngle
         val intrinsics=calibration
         val identities=idsByType.toMap()
+        val carried=carriedCubeId
         if(geometryJob?.isCompleted!=false && received-geometryAt>=80) {
             geometryAt=received
             geometryJob=scope.launch {
@@ -118,7 +120,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                     val panels=runCatching { MarkerGeometry.candidates(bitmap).map { it.copy(match=stock?.match(it.probes)) } }
                     val cubeResult=panels.mapCatching { cubes?.scan(bitmap,intrinsics,identities,at,observer,it) }
                     if(cubeResult.isFailure) cubes?.invalidate()
-                    val obstacleResult=runCatching { obstacles.scan(bitmap,intrinsics,observer,at) }
+                    val obstacleResult=runCatching { obstacles.scan(bitmap,intrinsics,observer,at,listOfNotNull(carried?.let { cubes?.identifiedMarkers?.get(it) }?.takeIf { it.at==at })) }
                     panels.mapCatching { charger?.scan(bitmap,intrinsics,observer,at,it) }.onFailure { charger?.clear() }
                     cubes?.excludeCharger(charger?.observation,bitmap.width,bitmap.height)
                     synchronized(lock) {

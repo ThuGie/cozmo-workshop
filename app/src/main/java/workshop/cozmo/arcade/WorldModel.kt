@@ -110,6 +110,18 @@ internal class LocalWorld {
     private var lastVisualFrame=0L
     private val positions = mutableMapOf<Int, RememberedCube>()
     private val obstacles=mutableMapOf<Pair<Int,Int>,VisualObstacle>()
+    private var carriedPose: CubePose?=null
+    private fun carriedObstacle(obstacle: VisualObstacle,now: Long): Boolean {
+        val pose=carriedPose?.takeIf { now-it.at in 0..499 && it.confidence>=.85 } ?: return false
+        val center=cubeCenter(pose) ?: return false
+        val height=pose.robotPoint(center=true)?.height ?: return false
+        return hypot(center.x-obstacle.x,center.y-obstacle.y)<28 && abs(height-obstacle.height)<28
+    }
+    fun removeCubeVolume(pose: CubePose) {
+        val center=cubeCenter(pose) ?: return
+        val height=pose.robotPoint(center=true)?.height ?: return
+        obstacles.entries.removeAll { (_,obstacle) -> hypot(center.x-obstacle.x,center.y-obstacle.y)<28 && abs(height-obstacle.height)<28 }
+    }
     fun observeObstacles(observed: List<VisualObstacle>,now: Long) {
         obstacles.entries.removeAll { now-it.value.at>8000 }
         observed.filter { it.confidence>=.75 && now-it.at in 0..650 }.forEach { obstacle ->
@@ -206,7 +218,7 @@ internal class LocalWorld {
     }
     fun occupied(point: MapPoint,now: Long,clearance: Double=60.0): Boolean =
         positions.values.any { it.confidence>=.8 && now-it.seenAt in 0..45000 && hypot(it.x-point.x,it.y-point.y)<clearance } ||
-            obstacles.values.any { now-it.at in 0..8000 && hypot(it.x-point.x,it.y-point.y)<it.radius+clearance-25 }
+            obstacles.values.any { !carriedObstacle(it,now) && now-it.at in 0..8000 && hypot(it.x-point.x,it.y-point.y)<it.radius+clearance-25 }
     fun segmentClear(a: MapPoint,b: MapPoint,now: Long,clearance: Double=60.0): Boolean {
         val steps=kotlin.math.ceil(hypot(b.x-a.x,b.y-a.y)/15).toInt().coerceAtLeast(1)
         return (0..steps).all { i ->
@@ -230,7 +242,7 @@ internal class LocalWorld {
             // not a corridor beyond it, a neighboring object or a taller obstacle.
             val belongsToTarget=targetCenter!=null && targetHeight!=null &&
                 hypot(it.x-targetCenter.x,it.y-targetCenter.y)<=28 && it.height<=targetHeight+28
-            !belongsToTarget && now-it.at in 0..8000 && x*c+y*s in 0.0..distance && kotlin.math.abs(x*s-y*c)<it.radius+30
+            !belongsToTarget && !carriedObstacle(it,now) && now-it.at in 0..8000 && x*c+y*s in 0.0..distance && kotlin.math.abs(x*s-y*c)<it.radius+30
         }
     }
     private val visited = mutableMapOf<Pair<Int,Int>,Int>()
@@ -242,12 +254,13 @@ internal class LocalWorld {
         failedTraversals.addLast(FailedTraversal(robot.x,robot.y,robot.heading,now))
         while(failedTraversals.size>16) failedTraversals.removeFirst()
     }
-    fun invalidate() { generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();visited.clear();failedTraversals.clear();movedAt.clear();lastVisited=null }
+    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();visited.clear();failedTraversals.clear();movedAt.clear();lastVisited=null }
     fun forget(id: Int, observedAt: Long? = null) {
         positions.remove(id)
         if(observedAt!=null) movedAt[id]=observedAt
     }
     fun observeFrame(poses: List<CubePose>,now: Long,held: Int?) {
+        carriedPose=poses.firstOrNull { it.cubeId==held && now-it.at in 0..499 }
         val frameAt=poses.maxOfOrNull { it.at } ?: return
         if(frameAt<=lastVisualFrame) return
         lastVisualFrame=frameAt

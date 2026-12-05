@@ -111,6 +111,7 @@ internal class LiveRobot(
     private val colors = java.util.concurrent.ConcurrentHashMap<Int, Int>()
     private val vision = FastVision(scope, context)
     val cubeVision get() = vision.cubes
+    fun observeCarriedCube(id: Int?) { vision.carriedCubeId=id }
     val chargerObservation get()=vision.charger?.observation?.takeIf { now()-it.at in 0..650 }
     val chargerVisionStatus get()=vision.charger?.status ?: "Charger vision unavailable"
     val handVisionStatus get() = vision.handStatus

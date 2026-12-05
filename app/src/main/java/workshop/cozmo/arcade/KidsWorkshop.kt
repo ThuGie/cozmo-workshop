@@ -236,12 +236,13 @@ private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
                     Text("Freeplay",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
                     Text(when {
                         starting->"Getting ready to explore…"
-                        playing->"Exploring and choosing his own fun."
+                        playing->session.activity
                         session.busy->"Finish this activity and explore."
                         else->"Let Cozmo explore and play by himself."
                     },style=MaterialTheme.typography.bodyMedium)
                 }
             }
+            if(playing && session.detail.isNotBlank()) Text(session.detail,style=MaterialTheme.typography.bodyMedium)
             if(playing && (!robot.cameraFresh || !robot.detection.fresh)) {
                 Text(if(!robot.cameraFresh) robot.cameraReadiness else robot.visionStatus,style=MaterialTheme.typography.bodyMedium)
                 if(!robot.cameraFresh) Text("${robot.cameraPackets} camera packets, ${robot.decodedCameraFrames} images. ${robot.cameraDecoderStatus}",style=MaterialTheme.typography.bodySmall)

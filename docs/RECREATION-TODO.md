@@ -67,3 +67,6 @@ Source inspection identified a floor-evidence deadlock: the old exploration path
 Stretch and Tune Up now request the supported 92 mm lift maximum. Lift/head completion requires multiple fresh, settled readings. Rejected lift commands and actual-versus-requested height are exposed instead of treating command submission as completion. SDK/PyCozmo reference still supports 32..92 mm; no unverified mechanical overdrive was added.
 
 Physical evidence is pending: the user's robot battery is empty and charging. The user has not yet tried Explorer's full-height command. These source changes and compilation do not close the active finishing goal, the exploration acceptance session, the lift-range question or the earlier parity matrix.
+
+
+Carrying follow-up (0.3.9 source): positively identified carried-cube panels are masked out of static obstacle triangulation; the known original cube volume is removed after visually confirmed pickup, and fresh carried-cube volume is excluded from path blocking. This does not certify obscured ground as clear. Freeplay now displays the actual activity/detail rather than always claiming exploration. Physical evidence remains pending while the robot charges.

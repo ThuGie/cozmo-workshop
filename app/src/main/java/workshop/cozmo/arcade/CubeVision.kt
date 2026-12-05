@@ -26,6 +26,7 @@ internal class CubeVision(context: Context) {
     @Volatile var unknownVisible = 0; private set
     @Volatile var visibleMarkers: List<MarkerCandidate> = emptyList(); private set
     @Volatile var poses: List<CubePose> = emptyList(); private set
+    @Volatile var identifiedMarkers: Map<Int,MarkerCandidate> = emptyMap();private set
     @Volatile var status = "Looking for cube markers"; private set
     private val lock = Any()
     private var generation = 0L
@@ -58,8 +59,8 @@ internal class CubeVision(context: Context) {
         }
     }
     fun count(type: Int) = synchronized(lock) { templates.count { it.type == type } }
-    fun clear() = synchronized(lock) { generation++; templates.clear();tracks.clear(); poses = emptyList(); persist() }
-    fun invalidate() = synchronized(lock) { generation++; invalidatedAt=SystemClock.elapsedRealtime();tracks.clear();poses=emptyList();visibleMarkers=emptyList();unknownVisible=0 }
+    fun clear() = synchronized(lock) { generation++; templates.clear();tracks.clear(); poses = emptyList();identifiedMarkers=emptyMap(); persist() }
+    fun invalidate() = synchronized(lock) { generation++; invalidatedAt=SystemClock.elapsedRealtime();tracks.clear();poses=emptyList();identifiedMarkers=emptyMap();visibleMarkers=emptyList();unknownVisible=0 }
     private fun persist() {
         val a = JSONArray()
         templates.forEach { a.put(JSONObject().put("type", it.type).put("width", it.widthMm)
@@ -107,6 +108,7 @@ internal class CubeVision(context: Context) {
         val calibrated=calibration.forImage(bitmap.width,bitmap.height)
         val result = mutableListOf<CubePose>()
         val recognized=mutableListOf<Point>()
+        val identifiedPanels=mutableMapOf<Int,MarkerCandidate>()
         for(panel in detected) {
             val quad=panel.corners;val pixels=panel.pixels
             val stock=panel.match
@@ -118,6 +120,7 @@ internal class CubeVision(context: Context) {
                     val ordered=List(4) { quad[(it+stock.quarterTurns)%4] }
                     MarkerGeometry.estimate(ordered,30.0,calibrated,stock.similarity,observedAt)?.let {
                         result+=it.copy(observer=observer).cube(id).copy(markerFace=stock.markerType)
+                        identifiedPanels[id]=MarkerCandidate(quad,pixels,observedAt)
                     }
                 }
                 continue
@@ -140,7 +143,7 @@ internal class CubeVision(context: Context) {
             val id = idsByType[best.first.type] ?: continue
             val ordered = List(4) { quad[(it + best.third) % 4] }
             MarkerGeometry.estimate(ordered, best.first.widthMm, calibrated, best.second, observedAt)?.let {
-                result += it.copy(observer=observer).cube(id);recognized+=Point(quad.map { p -> p.x }.average(),quad.map { p -> p.y }.average())
+                result += it.copy(observer=observer).cube(id);identifiedPanels[id]=MarkerCandidate(quad,pixels,observedAt);recognized+=Point(quad.map { p -> p.x }.average(),quad.map { p -> p.y }.average())
             }
         }
         synchronized(lock) {
@@ -157,6 +160,7 @@ internal class CubeVision(context: Context) {
                     tracks[pose.cubeId]=Track(pose,point,height,streak)
                     pose.takeIf { streak>=2 }
                 }
+                identifiedMarkers=identifiedPanels.filterKeys { id -> poses.any { it.cubeId==id } }
                 status = if(poses.isEmpty()) "Looking for original cube faces" else "Tracking ${poses.size} cube(s)"
             }
         }

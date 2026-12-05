@@ -139,8 +139,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     fun recordCubePlay(trick: CubeTrick,id: Int,success: Boolean) {
         cubePlay.outcome(CubePlayChoice(trick,id),success,SystemClock.elapsedRealtime())
     }
-    fun confirmGrasp(id: Int) { heldCubeId=id;worldModel.forget(id,SystemClock.elapsedRealtime());trace("Cube $id pickup observed") }
-    fun confirmRelease(id: Int) { if(heldCubeId==id) heldCubeId=null;trace("Cube $id placement observed") }
+    fun confirmGrasp(id: Int,original: CubePose?=null) { original?.let(worldModel::removeCubeVolume);heldCubeId=id;robot.observeCarriedCube(id);worldModel.forget(id,SystemClock.elapsedRealtime());trace("Cube $id pickup observed") }
+    fun confirmRelease(id: Int) { if(heldCubeId==id) { heldCubeId=null;robot.observeCarriedCube(null) };trace("Cube $id placement observed") }
 
     var lastObservation by mutableStateOf<ObservationEvent?>(null); private set
     var lastAction by mutableStateOf<ActionOutcome?>(null); private set
@@ -180,6 +180,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         loop = scope.launch {
             while (isActive) {
                 val now = SystemClock.elapsedRealtime()
+                robot.observeCarriedCube(heldCubeId)
                 if(robot.status != previousConnectionStatus) {
                     previousConnectionStatus=robot.status
                     trace("Connection: ${robot.status}")
@@ -528,6 +529,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         }
         val token = lease.epoch
         activity = behavior.title
+        detail=""
         detail = ""
         if (behavior == Behavior.INVITE) {
             val games=OriginalGame.entries.filter { robot.cubeIds.size>=it.cubes }

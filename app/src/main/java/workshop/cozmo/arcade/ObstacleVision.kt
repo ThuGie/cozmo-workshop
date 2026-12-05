@@ -67,7 +67,7 @@ internal class ObstacleVision: AutoCloseable {
             }
         }.toTypedArray()
     }
-    fun scan(bitmap: Bitmap,calibration: CameraCalibration?,pose: CameraRobotPose?,at: Long): List<VisualObstacle> {
+    fun scan(bitmap: Bitmap,calibration: CameraCalibration?,pose: CameraRobotPose?,at: Long,ignored: List<MarkerCandidate> = emptyList()): List<VisualObstacle> {
         if(resetPending) { resetPending=false;reset() }
         ground=emptyList();available=false
         if(calibration==null || pose==null || abs(at-pose.at)>150 || !OpenCVLoader.initLocal()) return emptyList()
@@ -108,6 +108,13 @@ internal class ObstacleVision: AutoCloseable {
                     if(i>=b.size || i>=returned.size || i>=ok.size || i>=reverseOk.size || i>=errors.size || ok[i].toInt()==0 || reverseOk[i].toInt()==0 || errors[i]>15) continue
                     if(hypot(a[i].x-returned[i].x,a[i].y-returned[i].y)>1.0) continue
                     if(b[i].x !in 3.0..bitmap.width-4.0 || b[i].y !in 3.0..bitmap.height-4.0) continue
+                    // The robot's positively identified carried cube is not a static scene obstacle.
+                    if(ignored.any { marker ->
+                        val minX=marker.corners.minOf { it.x };val maxX=marker.corners.maxOf { it.x }
+                        val minY=marker.corners.minOf { it.y };val maxY=marker.corners.maxOf { it.y }
+                        val px=(maxX-minX)*.3;val py=(maxY-minY)*.3
+                        b[i].x in minX-px..maxX+px && b[i].y in minY-py..maxY+py
+                    }) continue
                     val u=raysA[i];val v=raysB[i];val cosine=u.dot(v)
                     val denominator=1-cosine*cosine
                     if(denominator<.0003) continue

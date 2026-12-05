@@ -139,7 +139,7 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
             check(headTo(.22f)) { "Couldn't look at the raised cube" }
             val after=cubeAfter(id,SystemClock.elapsedRealtime())
             if(after!=null && after.robotPoint(center=true)?.let { raised -> atLift.robotPoint(center=true)?.let { raised.height-it.height>8 } }==true) {
-                confirmGrasp(id)
+                confirmGrasp(id,atLift)
                 return
             }
             robot.stop()

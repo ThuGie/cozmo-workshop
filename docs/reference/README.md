@@ -18,9 +18,7 @@ The supplied local XAPK is the primary reference. Run `python scripts/Analyze-St
 
 The reconstruction currently uses one Spark per manually requested game/trick/song, five Sparks per bonus box, one Spark per eligible reward action, three full-need tokens per bonus box, and deterministic song unlocking. These are explicit reconstruction defaults; exact released-app reward distribution, request prices and progression are **not verified**. Initial Spark balance is five. Songs use new arrangements of traditional melodies; six start unlocked and two unlock through boxes.
 
-Cube markers are learned from the user's real cubes, with a measured printed-square width and factory camera intrinsics. This supports original cubes without substituting Workshop course QR codes, but differs from the original's built-in marker dictionary. Camera distortion and precise camera-to-body extrinsics are not yet modeled. Pose and manipulation accuracy therefore remain unverified.
-
-Exploration takes bounded turns and short forward steps with odometry, camera-change interruption and the existing firmware/watchdog interlocks. Image change is not a depth sensor. There is no full obstacle map, SLAM, path planning, or charger homing.
+Original cube/charger functional marker descriptors are bundled with source hashes. Factory intrinsics/distortion and camera-to-body geometry feed measured poses; local maps, observed-ground routing, cube reacquisition and visual charger calibration/docking paths exist. Their physical reliability is not established by source presence. See `native-reconciliation.md` for the native audit, confirmed descriptor-layout mismatch and search/exploration corrections.
 
 ## Architecture
 

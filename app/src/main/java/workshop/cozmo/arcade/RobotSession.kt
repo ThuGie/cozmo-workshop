@@ -318,7 +318,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         (robot.cubeVision?.unknownVisible ?: 0)>0 && robot.cubeIds.any { id ->
                             robot.cubeVision?.poses.orEmpty().none { it.cubeId==id && now-it.at in 0..499 }
                         },
-                    state?.let { worldModel.nearest(it,now,robot.cubeIds)!=null } == true, heldCubeId!=null,now-lastSocialAt>60000,pet?.kind?.takeIf { it!=lastPetReacted },movingCube=robot.cubeMovements.values.any { it.moving && now-it.at in 0..500 && freshCube(it.objectId)!=null },nearbyMotion=detection?.nearbyMotion!=null,navigationReady=robot.cameraFresh && detection?.let { it.fresh && it.navigationReady }==true)
+                    state?.let { worldModel.nearest(it,now,robot.cubeIds)!=null } == true, heldCubeId!=null,now-lastSocialAt>60000,pet?.kind?.takeIf { it!=lastPetReacted },movingCube=robot.cubeMovements.values.any { it.moving && now-it.at in 0..500 && freshCube(it.objectId)!=null },nearbyMotion=detection?.nearbyMotion!=null,navigationReady=robot.cameraFresh && detection?.let { it.fresh && it.navigationReady }==true,
+                    cubeSearchReady=state?.let { worldModel.cubeSearchHeadings(it,now,1).isNotEmpty() }==true)
                 if(state!=null && world.fresh) {
                     home.observe(state,worldModel,now)
                     if(!state.pickedUp && !state.falling) home.observeSticker(robot.chargerObservation,worldModel,now)
@@ -1086,7 +1087,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             if(robot.telemetryAt>requestedAt && robot.telemetryAt!=observed) {
                 observed=robot.telemetryAt
                 val actual=robot.telemetry?.headAngle
-                stable=if(actual!=null && kotlin.math.abs(actual-target)<.025f &&
+                stable=if(actual!=null && kotlin.math.abs(actual-target)<.035f &&
                     previous?.let { kotlin.math.abs(actual-it)<.012f }==true) stable+1 else 0
                 previous=actual
             }

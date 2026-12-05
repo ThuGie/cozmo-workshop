@@ -1,7 +1,7 @@
 {
   "reference": "Cozmo 3.6.6 native functional marker descriptors",
   "sourceSha256": "00e15430aaa1e6c549454aacaaf7a0a5b76a5b0c79254aebc8bfb395c8cc8bca",
-  "format": "CMRK v1; LE u16 version/count; entries u8 markerType/u8 quarterTurns/u16 label + 1024 row-major grayscale probes",
+  "format": "CMRK v1; LE u16 version/count; entries u8 markerType/u8 quarterTurns/u16 label + 1024 COLUMN-major native grayscale probes; transpose at load for row-major OpenCV patches",
   "probeFractionalBits": 15,
   "probeFirst": 7149,
   "probeLast": 25619,
@@ -41,5 +41,29 @@
     "height_mm": 20,
     "evidence": "configuration/native-data-derived: Charger(ObjectType) at 0xbd5bb8 passes Point2f(27,20) to ObservableObject::AddMarker; literal at 0x51d850",
     "physicalValidation": "pending"
-  }
+  },
+  "nativeAudit": "native-audit.json",
+  "probeSampleOffsetsQ15": [
+    [
+      0,
+      0
+    ],
+    [
+      205,
+      0
+    ],
+    [
+      0,
+      205
+    ],
+    [
+      -205,
+      0
+    ],
+    [
+      0,
+      -205
+    ]
+  ],
+  "physicalRecognition": "Failed before layout correction; corrected pipeline acceptance pending"
 }

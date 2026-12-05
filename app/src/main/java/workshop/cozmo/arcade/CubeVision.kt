@@ -117,7 +117,7 @@ internal class CubeVision(context: Context) {
                 val type=stock.cubeType
                 val id=type?.let { idsByType[it] }
                 if(id!=null) {
-                    val ordered=List(4) { quad[(it+stock.quarterTurns)%4] }
+                    val ordered=List(4) { quad[(it-stock.quarterTurns+4)%4] }
                     MarkerGeometry.estimate(ordered,30.0,calibrated,stock.similarity,observedAt)?.let {
                         result+=it.copy(observer=observer).cube(id).copy(markerFace=stock.markerType)
                         identifiedPanels[id]=MarkerCandidate(quad,pixels,observedAt)
@@ -161,7 +161,8 @@ internal class CubeVision(context: Context) {
                     pose.takeIf { streak>=2 }
                 }
                 identifiedMarkers=identifiedPanels.filterKeys { id -> poses.any { it.cubeId==id } }
-                status = if(poses.isEmpty()) "Looking for original cube faces" else "Tracking ${poses.size} cube(s)"
+                status = if(poses.isEmpty()) "${detected.size} squares; ${detected.count { it.match?.cubeType!=null }} cube markers decoded; ${result.size} poses; waiting for stable tracking"
+                    else "Tracking ${poses.size} cube(s)"
             }
         }
     }

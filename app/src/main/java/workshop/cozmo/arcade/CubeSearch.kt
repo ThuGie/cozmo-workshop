@@ -6,7 +6,7 @@ import kotlinx.coroutines.delay
 import kotlin.math.*
 
 /** Search real camera views; radio connectivity is not a bearing or a cube pose. */
-internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs: Long = 42000): CubePose? {
+internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs: Long = 12000): CubePose? {
     val token=actionEpoch
     val owner=actionOwner
     val deadline=SystemClock.elapsedRealtime()+maxMs
@@ -25,7 +25,7 @@ internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs:
         check(headTo(angle)) { "Couldn't look for cubes at head angle $angle" }
         val settledAt=SystemClock.elapsedRealtime()
         // Two-frame cube confirmation must come from the new view, not an old sighting.
-        while(SystemClock.elapsedRealtime()<minOf(deadline,settledAt+650)) {
+        while(SystemClock.elapsedRealtime()<minOf(deadline,settledAt+350)) {
             checkSearch()
             found()?.takeIf { it.at>=settledAt }?.let { return it }
             delay(45)
@@ -46,7 +46,8 @@ internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs:
                 val change=atan2(sin((state.heading-previous).toDouble()),cos((state.heading-previous).toDouble()))
                 if(abs(change)>.025) { previous=state.heading;progressAt=SystemClock.elapsedRealtime() }
                 check(SystemClock.elapsedRealtime()-progressAt<900) { "Cube search turn made no measured progress" }
-                robot.driveVelocity(0f,(error*2.7).toFloat().coerceIn(-1.5f,1.5f))
+                val speed=(abs(error)*3.2).coerceIn(.55,Math.PI)
+                robot.driveVelocity(0f,(sign(error)*speed).toFloat())
                 delay(65)
             }
             return false
@@ -69,15 +70,20 @@ internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs:
             found()?.let { return it }
             look(-.12f)?.let { return it }
         }
-        val origin=robot.telemetry?.heading?.toDouble() ?: return null
-        // Forty-degree spacing overlaps the camera's horizontal views. Search near
-        // and far floor at every heading; no assumption about where the user put cubes.
-        for(sector in 0..9) {
+        val state=robot.telemetry ?: return null
+        val headings=navigationWorld.cubeSearchHeadings(state,SystemClock.elapsedRealtime())
+        // Original LookInPlaceMemoryMap prioritizes three sectors and remembers
+        // recent scan locations. Never repeat a full circle at the same spot.
+        for((sector,heading) in headings.withIndex()) {
             if(SystemClock.elapsedRealtime()>=deadline) break
-            describeActivity("Searching for cubes · view ${sector+1} of 10")
-            if(!face(origin+sector*2*PI/9)) break
+            describeActivity("Checking for cubes · direction ${sector+1} of ${headings.size}")
+            if(!face(heading)) break
             found()?.let { return it }
-            for(head in listOf(-.28f,.04f)) look(head)?.let { return it }
+            val viewStarted=SystemClock.elapsedRealtime()
+            for(head in listOf(-.22f,-.02f)) look(head)?.let { return it }
+            if(robot.cameraPoseMatched && robot.detection.fresh && robot.detection.measuredAt>=viewStarted) {
+                robot.telemetry?.let { navigationWorld.recordCubeSearchView(it,SystemClock.elapsedRealtime()) }
+            }
         }
         trace("Cube search completed without a fresh identified pose; exploration will choose another viewpoint")
         return null

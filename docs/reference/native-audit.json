@@ -1,0 +1,868 @@
+{
+  "sourceSha256": "00e15430aaa1e6c549454aacaaf7a0a5b76a5b0c79254aebc8bfb395c8cc8bca",
+  "evidence": "native-data/disassembly-derived; not physical acceptance or complete source recovery",
+  "exportedFunctionAddresses": 24150,
+  "selectedFunctions": [
+    {
+      "address": "0xc7a698",
+      "size": 288,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMapC2ERNS0_5RobotERKN4Json5ValueE",
+      "sha256": "875f35bb99e3e78a80eb513a41827a39ebf170f984dfdfcb3f85b6ccdb5508ed"
+    },
+    {
+      "address": "0xc7a7e8",
+      "size": 920,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap10LoadConfigERKN4Json5ValueE",
+      "sha256": "d29a815e4a109ea9ca8ac80060c63714b0e1cf91a10c6636f845ce9daf198542"
+    },
+    {
+      "address": "0xc7ab80",
+      "size": 72,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMapD2Ev",
+      "sha256": "2620012352876a418974fafcdc6ff65a4db32527c5fa0754125ab0ab9c7c6465"
+    },
+    {
+      "address": "0xc7abc8",
+      "size": 36,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMapD0Ev",
+      "sha256": "b67b46755d1c88a6566e2895ace0cdad2725822db1fb2565d11f23685ee0c600"
+    },
+    {
+      "address": "0xc7abec",
+      "size": 212,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorLookInPlaceMemoryMap18IsRunnableInternalERKNS0_5RobotE",
+      "sha256": "3df52e618620a5637ea879032d59b923d503df90ec6fced6e6ae2e11e7adfcd0"
+    },
+    {
+      "address": "0xc7acc0",
+      "size": 232,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap12InitInternalERNS0_5RobotE",
+      "sha256": "08f3b804955481dd395379ee6d29a7ea75d240425aaf1b6bdf6f783a0d414e71"
+    },
+    {
+      "address": "0xc7aeb8",
+      "size": 4,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap18UpdateSectorRenderERNS0_5RobotE",
+      "sha256": "110f46b5b35c069160560c6ad6786f647dd44e8760a52a46fc22dbbcd7630b91"
+    },
+    {
+      "address": "0xc7aebc",
+      "size": 436,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap34FindAndVisitClosestVisitableSectorERNS0_5RobotEsss",
+      "sha256": "acdd3b61d090d2aba838e1ab3a2cb666e1246ae2656c1aec5c9c6b5526f78748"
+    },
+    {
+      "address": "0xc7b070",
+      "size": 4,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap12StopInternalERNS0_5RobotE",
+      "sha256": "110f46b5b35c069160560c6ad6786f647dd44e8760a52a46fc22dbbcd7630b91"
+    },
+    {
+      "address": "0xc7b074",
+      "size": 60,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorLookInPlaceMemoryMap28EvaluateRunningScoreInternalERKNS0_5RobotE",
+      "sha256": "d44260f9c5b820b36d126afbf32afcdabd341d96d47160952fda201505237278"
+    },
+    {
+      "address": "0xc7b0b0",
+      "size": 16,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap13MinCircleDistEv",
+      "sha256": "110829ff19103b4d364e9bc7a87670003b0f98a608c102a19a403927bd0f3db8"
+    },
+    {
+      "address": "0xc7b0c0",
+      "size": 32,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap13MaxCircleDistEv",
+      "sha256": "78ec331d4f55ae5847cf543206b12e64ec31b3efd13fa22af086e5964c7ba368"
+    },
+    {
+      "address": "0xc7b0e0",
+      "size": 804,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap23CheckIfSectorNeedsVisitERKNS0_5RobotEs",
+      "sha256": "5b8e911bb78a2a14518d2a401586f1e2643dbce87daeb80da411323e9c186588"
+    },
+    {
+      "address": "0xc7b404",
+      "size": 860,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap11VisitSectorERNS0_5RobotEsss",
+      "sha256": "5245cc6e1f716dbd7e888397271bde80bf02be192fec956b44c76be7c74cb193"
+    },
+    {
+      "address": "0xc7b760",
+      "size": 336,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap28FinishedAllSectorsAtLocationERNS0_5RobotE",
+      "sha256": "ab41fcfff42775f26d9365ca600717fcb787bbcdc46681445f2f3dacdf71e309"
+    },
+    {
+      "address": "0xc7b8b0",
+      "size": 32,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorLookInPlaceMemoryMap33GetRelativeAngleOfSectorInDegreesEs",
+      "sha256": "5f0e542e47f900410ba999d6d07ff756f2d250de83241e90280600edfdbdafb6"
+    },
+    {
+      "address": "0xc7b8d0",
+      "size": 368,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorLookInPlaceMemoryMap27CreateBodyAndHeadTurnActionERNS0_5RobotEfffffff",
+      "sha256": "b2ce13e37e08c7303b97e94c889f68d4db532403247ad4baa97f1a4ffb9e36db"
+    },
+    {
+      "address": "0xc7c43c",
+      "size": 68,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeaconC2ERNS0_5RobotERKN4Json5ValueE",
+      "sha256": "3d347982ecc58a0656030d4e6f20782efbe0b985d03f855bae7e288dde547d1a"
+    },
+    {
+      "address": "0xc7c480",
+      "size": 64,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeaconD2Ev",
+      "sha256": "c8b8e85525eb505517d9f2808fe3c9d4c8d0a3aa3a1f3649c07c0cc5857650d9"
+    },
+    {
+      "address": "0xc7c4c0",
+      "size": 36,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeaconD0Ev",
+      "sha256": "70e70db3c809cb6c342275daa7a3591afa8c7dacd99bd16e7a6b80b46db2b224"
+    },
+    {
+      "address": "0xc7c4e4",
+      "size": 296,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeacon10LoadConfigERKN4Json5ValueE",
+      "sha256": "ea0af788e6f3de55e7b49d8069394fa17a849cb9c92e9ff5aab17cb996726f97"
+    },
+    {
+      "address": "0xc7c60c",
+      "size": 756,
+      "symbol": "_ZNK4Anki5Cozmo32BehaviorExploreBringCubeToBeacon18IsRunnableInternalERKNS0_5RobotE",
+      "sha256": "20e4093e3ec03e56bbfe4e2ae9687b34c194ecca74c94a569a735d5aa99f7605"
+    },
+    {
+      "address": "0xc7c900",
+      "size": 204,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeacon12InitInternalERNS0_5RobotE",
+      "sha256": "b7ec885e91f4d8b598df7ffb41b9355ac416f302e8ef47b062b174447f0ee300"
+    },
+    {
+      "address": "0xc7c9cc",
+      "size": 1312,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeacon26TransitionToObjectPickedUpERNS0_5RobotE",
+      "sha256": "be2cda0bb32b6b0cc1a65705440ac7dfc136c1797ac42d0e4d18fe047065e6a2"
+    },
+    {
+      "address": "0xc7ceec",
+      "size": 1456,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeacon24TransitionToPickUpObjectERNS0_5RobotEi",
+      "sha256": "822291ba8e638faf1d46c9ab5d19aab377fe4362e28a18e03bdb22eb95880125"
+    },
+    {
+      "address": "0xc7d49c",
+      "size": 160,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeacon12StopInternalERNS0_5RobotE",
+      "sha256": "a0931212dfc6675c21ed2d675a9b4980fa003d650ebb18d876854bac87e4555d"
+    },
+    {
+      "address": "0xc7d53c",
+      "size": 48,
+      "symbol": "_ZNK4Anki5Cozmo32BehaviorExploreBringCubeToBeacon12GetCandidateERKNS0_10BlockWorldEm",
+      "sha256": "454d112ad53ae2a6259868d913b44673ac984aada536f9fa5cf2aaf4d4fdea2b"
+    },
+    {
+      "address": "0xc7d56c",
+      "size": 460,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeacon12TryToStackOnERNS0_5RobotERKNS_8ObjectIDEi",
+      "sha256": "0e528ba9ded436e24322aec548fa1e9918253b50d7a822cab7f9bbbf172a5db1"
+    },
+    {
+      "address": "0xc7d738",
+      "size": 568,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeacon12TryToPlaceAtERNS0_5RobotERKNS_6Pose3dEi",
+      "sha256": "d116b51e81621e5dd800a9ce452bb7de8b362f04ec8e97859a36d21bfe2444b9"
+    },
+    {
+      "address": "0xc7d970",
+      "size": 220,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeacon17FireEmotionEventsERNS0_5RobotE",
+      "sha256": "7e045959eadf86814f7b8a34d6cc25c34c207457b9ff228256d2da75845d04ff"
+    },
+    {
+      "address": "0xc7da4c",
+      "size": 840,
+      "symbol": "_ZNK4Anki5Cozmo32BehaviorExploreBringCubeToBeacon21FindFreeCubeToStackOnEPKNS0_16ObservableObjectEPKNS0_8AIBeaconERKNS0_5RobotE",
+      "sha256": "12821cd8ebd2fca50d02dde43b09cd37d00fab63e8ea8ab310385f25a8aa7b75"
+    },
+    {
+      "address": "0xc7dd94",
+      "size": 1076,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreBringCubeToBeacon20FindFreePoseInBeaconEPKNS0_16ObservableObjectEPKNS0_8AIBeaconERKNS0_5RobotERNS_6Pose3dEf",
+      "sha256": "ce0d7d30218c544ae8e826cd88fb544e629d36ea72c57a1798ead4a6cc5d31ec"
+    },
+    {
+      "address": "0xc80044",
+      "size": 460,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlaceC1ERNS0_5RobotERKN4Json5ValueE",
+      "sha256": "21bd0b0f91b1b6a3cb8d0d2df3354878fa302df635fe80d186a1cd0706018988"
+    },
+    {
+      "address": "0xc80210",
+      "size": 1664,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace10LoadConfigERKN4Json5ValueE",
+      "sha256": "57950d4b6ab35f828cef8e7dcf2c317ac6945c0ab5634326aa88b7c5a758eb6d"
+    },
+    {
+      "address": "0xc80890",
+      "size": 60,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace19DecideTurnDirectionEv",
+      "sha256": "6ce17318e5a44106700e1a74035b29a5c4571aedc2d5933d29381c654d913e07"
+    },
+    {
+      "address": "0xc80920",
+      "size": 104,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlaceD2Ev",
+      "sha256": "7eaabf1c117ec35c74df7da8351d827a90fdc706e4df8a4763a157c1b5c11a07"
+    },
+    {
+      "address": "0xc80988",
+      "size": 36,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlaceD0Ev",
+      "sha256": "75d7172bde0b9ccf68613e3bd2c9e465d9e4cfc23610a09fe66aa224072cea7f"
+    },
+    {
+      "address": "0xc809ac",
+      "size": 328,
+      "symbol": "_ZNK4Anki5Cozmo32BehaviorExploreLookAroundInPlace18IsRunnableInternalERKNS0_5RobotE",
+      "sha256": "167f08c5053e7d5a88ff39f42d339de9ba433882e7313fb17f9314d52303d864"
+    },
+    {
+      "address": "0xc80af4",
+      "size": 588,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace12InitInternalERNS0_5RobotE",
+      "sha256": "9f8e773c62a76ea1db8fe6e06d152af683bf4ac945c6e43d6e7ddd93b7f7b7e7"
+    },
+    {
+      "address": "0xc80d40",
+      "size": 236,
+      "symbol": "_ZN4Anki5Cozmo9IBehavior11StartActingINS0_32BehaviorExploreLookAroundInPlaceEEEbPNS0_13IActionRunnerEMT_FvRNS0_5RobotEE",
+      "sha256": "605b0e3db1dabc3c395ef08e2222931a403f2aad5da609fcdabc2f441c99911c"
+    },
+    {
+      "address": "0xc80e2c",
+      "size": 4,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace17BeginStateMachineERNS0_5RobotE",
+      "sha256": "b1ae6e4200fb05eae1597a2e250fa60a2de8e7358819da3e3777601f11e813f2"
+    },
+    {
+      "address": "0xc80e30",
+      "size": 420,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace27TransitionToS1_OppositeTurnERNS0_5RobotE",
+      "sha256": "f30f16da0efd1d973f635d25e5b2191bd52cb26c124a1f3268856f9f07369808"
+    },
+    {
+      "address": "0xc80fd4",
+      "size": 140,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace12AlwaysHandleERKNS0_9AnkiEventINS0_17ExternalInterface19MessageEngineToGameEEERKNS0_5RobotE",
+      "sha256": "640f51f1fd32e75706dc4babe019d16fcaff08a624928d5a1856cb78b3e640b1"
+    },
+    {
+      "address": "0xc81060",
+      "size": 376,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace27CreateBodyAndHeadTurnActionERNS0_5RobotENS1_15EClockDirectionEffffff",
+      "sha256": "eaecc1eb46003767ccbec9ec69f927ebfd0532241be6515d503c69e64089e509"
+    },
+    {
+      "address": "0xc811d8",
+      "size": 576,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace20TransitionToS2_PauseERNS0_5RobotE",
+      "sha256": "f6656a637e4fe7f98112001bef9657eb8303e47f7674adbda1cced354964f620"
+    },
+    {
+      "address": "0xc81418",
+      "size": 428,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace23TransitionToS3_MainTurnERNS0_5RobotE",
+      "sha256": "bf8275a2b604a728f68b55c02ab7223bdb8c79e468b1ee0d3fe6386988d8eba7"
+    },
+    {
+      "address": "0xc815c4",
+      "size": 1484,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace25TransitionToS4_HeadOnlyUpERNS0_5RobotE",
+      "sha256": "80979227a915c41e573000dedb6ee55c8263f6be935007f7994c8ebb98346348"
+    },
+    {
+      "address": "0xc81b90",
+      "size": 380,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace28TransitionToS6_MainTurnFinalERNS0_5RobotE",
+      "sha256": "ec0b8054dc9910feb61136741dc1c6e41881b10f9cecfc507678cdb86e62b724"
+    },
+    {
+      "address": "0xc81d0c",
+      "size": 404,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace27TransitionToS5_HeadOnlyDownERNS0_5RobotE",
+      "sha256": "c73a1a2ee32d28cc84ab9af6b643f80a1bdf3d91c7aab442a83aa08a3249665b"
+    },
+    {
+      "address": "0xc81ea0",
+      "size": 936,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace20CreateHeadTurnActionERNS0_5RobotEfffffff",
+      "sha256": "574b636febe028a27ba2766050c6d1c40c95bbc6c4fe947b1172f062b1a7b987"
+    },
+    {
+      "address": "0xc82248",
+      "size": 1768,
+      "symbol": "_ZN4Anki5Cozmo32BehaviorExploreLookAroundInPlace27TransitionToS7_IterationEndERNS0_5RobotE",
+      "sha256": "a645b9b228cfdd5424b2645c69ce6e5cb0f63b3734655a2d1b09b6888d18569d"
+    },
+    {
+      "address": "0xc82c58",
+      "size": 12,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge17BorderRegionScoreC1EPKNS0_14MemoryMapTypes12BorderRegionEmf",
+      "sha256": "2d149d47ad2e2e3c6d552e634b21d80217363363a848bf41370e1224fca741ad"
+    },
+    {
+      "address": "0xc82c64",
+      "size": 24,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorVisitInterestingEdge17BorderRegionScore10GetSegmentEv",
+      "sha256": "40c2f946d02675c37af5d36adb054f93b4764a59269029cc6e2f35ad9cc4289f"
+    },
+    {
+      "address": "0xc82c7c",
+      "size": 268,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdgeC1ERNS0_5RobotERKN4Json5ValueE",
+      "sha256": "9a914b6811fa221cbf7ea65f74c0188843b7cce8d4ef40deaf68ea8226e47967"
+    },
+    {
+      "address": "0xc82d88",
+      "size": 1416,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge10LoadConfigERKN4Json5ValueE",
+      "sha256": "f9352ec7d3ad8088dc2952301b48a2a38588cb175dee1fd5bb8ed075046bc3a3"
+    },
+    {
+      "address": "0xc83310",
+      "size": 116,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdgeD2Ev",
+      "sha256": "5b8049ab6e67d54811dcdac13ac490550057617128a14dc32c915dcc81f593ea"
+    },
+    {
+      "address": "0xc83384",
+      "size": 36,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdgeD0Ev",
+      "sha256": "af84332a951b39c599f4440970972d3a10fe61fbe137cb80f016af5be4c20942"
+    },
+    {
+      "address": "0xc833a8",
+      "size": 1140,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorVisitInterestingEdge18IsRunnableInternalERKNS0_5RobotE",
+      "sha256": "22f62b7b0634358d7c86caa8911ec52d4411181dfee81fae1b26f17cf79b9ca4"
+    },
+    {
+      "address": "0xc8381c",
+      "size": 1008,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorVisitInterestingEdge9PickGoalsERKNS0_5RobotERNSt6__ndk16vectorINS1_17BorderRegionScoreENS5_9allocatorIS7_EEEE",
+      "sha256": "f04e375890d2811b514cd9272b08b0d0200ffb453bdf920e1c24f1ca557b678d"
+    },
+    {
+      "address": "0xc83c0c",
+      "size": 220,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorVisitInterestingEdge18CheckGoalReachableERKNS0_5RobotERKNS_5PointILm3EfEE",
+      "sha256": "8d0b43c1fded9d76fed1a430d2e6a55a8da25c845ab7050769d80f036e32cee2"
+    },
+    {
+      "address": "0xc83ce8",
+      "size": 1148,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorVisitInterestingEdge21GenerateVantagePointsERKNS0_5RobotERKNS1_17BorderRegionScoreERKNS_5PointILm3EfEERNSt6__ndk16vectorINS_6Pose3dENSC_9allocatorISE_EEEE",
+      "sha256": "d79569abe095d69e4e45317f3745484c590fa2cca905230243049a6a6c43717c"
+    },
+    {
+      "address": "0xc84164",
+      "size": 80,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge12InitInternalERNS0_5RobotE",
+      "sha256": "82cf4f0332a0184f5d7c1873a356d952f86fedc64db748dbe67ea870abbc746d"
+    },
+    {
+      "address": "0xc841b4",
+      "size": 1056,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge33TransitionToS1_MoveToVantagePointERNS0_5RobotEh",
+      "sha256": "8a414d1dade679cf2e454b91e30f28821b298acc3557dc68a655bfd99b0a2cb0"
+    },
+    {
+      "address": "0xc845d4",
+      "size": 224,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge12StopInternalERNS0_5RobotE",
+      "sha256": "d39f0bb2a9757a1d5284938b25278dfeaec6cd476b044be77db95d666b7ef56f"
+    },
+    {
+      "address": "0xc846b4",
+      "size": 200,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge14StopSquintLoopERNS0_5RobotE",
+      "sha256": "fbfaa55d4a108189eda6d1409f893623eaf1aceacaab6eca25915292952d2290"
+    },
+    {
+      "address": "0xc847d0",
+      "size": 296,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge14UpdateInternalERNS0_5RobotE",
+      "sha256": "f4eef5e6128ac93ef718c112a470c3c9f524a4bf78852e20dce302f2d25392f5"
+    },
+    {
+      "address": "0xc848f8",
+      "size": 1784,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge33StateUpdate_GatheringAccurateEdgeERNS0_5RobotE",
+      "sha256": "7f312d7b7f76ff045d956b15de0105e91cd605ea5a8cd8907cfbce2a93f2d774"
+    },
+    {
+      "address": "0xc84ff0",
+      "size": 452,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge30CreateLowLiftAndLowHeadActionsERNS0_5RobotE",
+      "sha256": "ea464c0a96d297a497e50368c79c7addcf3cde2a647e6b2a5a02959372b8ab3e"
+    },
+    {
+      "address": "0xc851b4",
+      "size": 444,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge20StartWaitingForEdgesERNS0_5RobotE",
+      "sha256": "2afafe0fa46f6b490d518f4be8891710d918489874bd8bf188be362c69a2d0fa"
+    },
+    {
+      "address": "0xc853cc",
+      "size": 4,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorVisitInterestingEdge21RenderDiscardedRegionERKNS0_5RobotERKNS0_14MemoryMapTypes12BorderRegionE",
+      "sha256": "110f46b5b35c069160560c6ad6786f647dd44e8760a52a46fc22dbbcd7630b91"
+    },
+    {
+      "address": "0xc85548",
+      "size": 4,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorVisitInterestingEdge20RenderAcceptedRegionERKNS0_5RobotERKNS0_14MemoryMapTypes12BorderRegionE",
+      "sha256": "110f46b5b35c069160560c6ad6786f647dd44e8760a52a46fc22dbbcd7630b91"
+    },
+    {
+      "address": "0xc8554c",
+      "size": 652,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge33TransitionToS2_GatherAccurateEdgeERNS0_5RobotE",
+      "sha256": "4874a36618ba6fe03f77f4016d7e4d0cdf638cbe18b04c044506f4cefd9145c9"
+    },
+    {
+      "address": "0xc857d8",
+      "size": 1092,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge31TransitionToS3_ObserveFromCloseERNS0_5RobotE",
+      "sha256": "a71aaccb74a1c05b255acae3f7b5449361d839d0dda507b5a0c88e11b22464b3"
+    },
+    {
+      "address": "0xc85c1c",
+      "size": 348,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge31FlagVisitedQuadAsNotInterestingERNS0_5RobotEfff",
+      "sha256": "756b594ffbcc6a7df60d74fbad3252b5d35fe185432ed89be87d33c8d3a80ccb"
+    },
+    {
+      "address": "0xc85d78",
+      "size": 680,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorVisitInterestingEdge34FlagQuadAroundGoalAsNotInterestingERNS0_5RobotERKNS_5PointILm3EfEES7_f",
+      "sha256": "98943d00dc1a2362cf8ea5c4631a23d0505ec62aa011b2b6aa4240ab52c22994"
+    },
+    {
+      "address": "0xc86020",
+      "size": 4,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorVisitInterestingEdge16RenderChosenGoalERKNS0_5RobotERKNS1_17BorderRegionScoreE",
+      "sha256": "110f46b5b35c069160560c6ad6786f647dd44e8760a52a46fc22dbbcd7630b91"
+    },
+    {
+      "address": "0xc87424",
+      "size": 60,
+      "symbol": "_ZN4Anki5Cozmo34BehaviorExploreVisitPossibleMarkerC1ERNS0_5RobotERKN4Json5ValueE",
+      "sha256": "bfbd608a2b2c16be52e4dc137da28b7f8d4b6a46ef513e1fb26204cc1f2f003e"
+    },
+    {
+      "address": "0xc87460",
+      "size": 108,
+      "symbol": "_ZN4Anki5Cozmo34BehaviorExploreVisitPossibleMarkerD1Ev",
+      "sha256": "9dd0eebebd5bcb6bf852ee0a5e5f22c7873c927aa6c587e35cc3839df2ab308d"
+    },
+    {
+      "address": "0xc874cc",
+      "size": 36,
+      "symbol": "_ZN4Anki5Cozmo34BehaviorExploreVisitPossibleMarkerD0Ev",
+      "sha256": "5e9ee9580e80778c6d224024b798856b62141259ef5e0e576d5ce469f82c13a8"
+    },
+    {
+      "address": "0xc874f0",
+      "size": 64,
+      "symbol": "_ZNK4Anki5Cozmo34BehaviorExploreVisitPossibleMarker18IsRunnableInternalERKNS0_5RobotE",
+      "sha256": "c707b07962043ac380490765d99b93ceba957b3c006120018591baec38ba09b4"
+    },
+    {
+      "address": "0xc87530",
+      "size": 488,
+      "symbol": "_ZN4Anki5Cozmo34BehaviorExploreVisitPossibleMarker12InitInternalERNS0_5RobotE",
+      "sha256": "e17ad0ba80eff14e2847669e1a982ed60df9ad07249a260a4336faa84234b778"
+    },
+    {
+      "address": "0xc87718",
+      "size": 1984,
+      "symbol": "_ZN4Anki5Cozmo34BehaviorExploreVisitPossibleMarker20ApproachPossibleCubeERNS0_5RobotENS0_10ObjectTypeERKNS_6Pose3dE",
+      "sha256": "9a4a4d1590653155a8f6b8061c2c98e21aad4693b9b06580d10eb03d4f0bd95b"
+    },
+    {
+      "address": "0xc87ed8",
+      "size": 208,
+      "symbol": "_ZN4Anki5Cozmo34BehaviorExploreVisitPossibleMarker23MarkPossiblePoseAsEmptyERNS0_5RobotENS0_10ObjectTypeERKNS_6Pose3dE",
+      "sha256": "fbe4a1ca274d20b357f9b2d5c5c24f657cf06e8e547c1815ac8514534492cd80"
+    },
+    {
+      "address": "0xc8a1e4",
+      "size": 56,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorFeedingSearchForCubeC2ERNS0_5RobotERKN4Json5ValueE",
+      "sha256": "f225fa15080089fe670172cc8cc495dfda0c0f65849aeb05776bbdd095148796"
+    },
+    {
+      "address": "0xc8a21c",
+      "size": 8,
+      "symbol": "_ZNK4Anki5Cozmo28BehaviorFeedingSearchForCube18IsRunnableInternalERKNS0_5RobotE",
+      "sha256": "5103ba3de080c52a046485f800433848701faa49ab8f60241a80987ca249d7ac"
+    },
+    {
+      "address": "0xc8a224",
+      "size": 24,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorFeedingSearchForCube12InitInternalERNS0_5RobotE",
+      "sha256": "858103f6ed2c145d191201481aaef23e171b046ccb519efa963c0b6ac5386b60"
+    },
+    {
+      "address": "0xc8a23c",
+      "size": 204,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorFeedingSearchForCube30TransitionToFirstSearchForFoodERNS0_5RobotE",
+      "sha256": "b7c419bdf839fa0386b56615a69a3eaca4fd90378694b8e421644f47ab976722"
+    },
+    {
+      "address": "0xc8a308",
+      "size": 128,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorFeedingSearchForCube14UpdateInternalERNS0_5RobotE",
+      "sha256": "3d16a7a3b2b5d6f366f8d0333135d5d3580f9e419a7b870c47a70ebb0d194a3d"
+    },
+    {
+      "address": "0xc8a388",
+      "size": 360,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorFeedingSearchForCube27TransitionToMakeFoodRequestERNS0_5RobotE",
+      "sha256": "ef97c5a6620d4f36c7fa876b8289e8f973267f3f62a9597703b398a8cf03f711"
+    },
+    {
+      "address": "0xc8a4f0",
+      "size": 388,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorFeedingSearchForCube36TransitionToFailedToFindCubeReactionERNS0_5RobotE",
+      "sha256": "cc22378038c2fc82b91b1a8b2c2df67d1c10c3f5c65a83c1ebbf478e5b11ab98"
+    },
+    {
+      "address": "0xc8a674",
+      "size": 244,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorFeedingSearchForCube17SetState_internalENS1_5StateERKNSt6__ndk112basic_stringIcNS3_11char_traitsIcEENS3_9allocatorIcEEEE",
+      "sha256": "172437fea3cf512a97dcd63321bbb01888670d29fce7cddabd8013ff9d995c9e"
+    },
+    {
+      "address": "0xc8a768",
+      "size": 372,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorFeedingSearchForCube29TransitionToSearchForFoodBaseERNS0_5RobotE",
+      "sha256": "d6606234c9635b9f67eccf76c5228834e19acd3f39bd21a52def29dd926b46f6"
+    },
+    {
+      "address": "0xc8a8dc",
+      "size": 204,
+      "symbol": "_ZN4Anki5Cozmo28BehaviorFeedingSearchForCube31TransitionToSecondSearchForFoodERNS0_5RobotE",
+      "sha256": "a24677b422d18cea707b997be1fd098d3312463cff648f14ebf46952d2731083"
+    },
+    {
+      "address": "0xc8a9a8",
+      "size": 236,
+      "symbol": "_ZN4Anki5Cozmo9IBehavior11StartActingINS0_28BehaviorFeedingSearchForCubeEEEbPNS0_13IActionRunnerEMT_FvRNS0_5RobotEE",
+      "sha256": "c12bccd462a5487b819c460f5151dd8f19378404a586e02a31718fb8fd84e3fc"
+    },
+    {
+      "address": "0xcaeea0",
+      "size": 604,
+      "symbol": "_ZNK4Anki5Cozmo15BehaviorManager27FindBehaviorByIDAndDowncastINS0_28BehaviorFeedingSearchForCubeEEEbNS0_10BehaviorIDENS0_13BehaviorClassERNSt6__ndk110shared_ptrIT_EE",
+      "sha256": "06a56f2dba76508310f992aa990b493e3f828c7fd39f50f87e92b8bbf32d2015"
+    },
+    {
+      "address": "0xd055c0",
+      "size": 860,
+      "symbol": "_ZN4Anki5Cozmo12VisionSystem22DetectMarkersWithCLAHEERKNS_6Vision5ImageES5_RNSt6__ndk16vectorINS_9RectangleIiEENS6_9allocatorIS9_EEEENS1_20MarkerDetectionCLAHEE",
+      "sha256": "ad42fad4c04617b65250eb2853d2544bc10d498bbdff16c7d86c0c64154209d3"
+    },
+    {
+      "address": "0x10894e0",
+      "size": 1360,
+      "symbol": "_ZN4Anki6Vision14MarkerDetector6DetectERKNS0_5ImageERNSt6__ndk14listINS0_14ObservedMarkerENS5_9allocatorIS7_EEEE",
+      "sha256": "3df594cda4bc83d239b410d7eb93b2d63252991299c23bf898eb13bad82de7db"
+    },
+    {
+      "address": "0x10ad698",
+      "size": 148,
+      "symbol": "_ZN4Anki8Embedded15Transformations25ComputeHomographyFromQuadERKNS0_13QuadrilateralIsEERNS0_5ArrayIfEERbNS0_11MemoryStackE",
+      "sha256": "6de0f2f522f271426ba22fff6ac77a951fb920d9638942c1ffbefa5f72b68e04"
+    },
+    {
+      "address": "0x10ad72c",
+      "size": 148,
+      "symbol": "_ZN4Anki8Embedded15Transformations25ComputeHomographyFromQuadERKNS0_13QuadrilateralIfEERNS0_5ArrayIfEERbNS0_11MemoryStackE",
+      "sha256": "1acdc30bf9eb7c0d79a1553ab0150b62b0965048be0bee252d3c302ad1f10b96"
+    },
+    {
+      "address": "0x10ad7c0",
+      "size": 472,
+      "symbol": "_ZN4Anki8Embedded15Transformations26ComputeHomographyFromQuadsERKNS0_13QuadrilateralIfEES5_RNS0_5ArrayIfEERbNS0_11MemoryStackE",
+      "sha256": "9444de88096627e8e64451577080062ad9b775be23bf39fc31c6c81758d794ea"
+    },
+    {
+      "address": "0x10af23c",
+      "size": 392,
+      "symbol": "_ZNK4Anki8Embedded13QuadrilateralIfE23ComputeClockwiseCornersIfEENS1_IT_EEv",
+      "sha256": "76c2a76cc09c86df5d826b4cb4b690d941e3ae6c349b1a956c53f8f832c03477"
+    },
+    {
+      "address": "0x10b28b8",
+      "size": 3440,
+      "symbol": "_ZN4Anki8Embedded21DetectFiducialMarkersERKNS0_5ArrayIhEERNS0_15FixedLengthListINS0_12VisionMarkerEEERKNS0_27FiducialDetectionParametersENS0_11MemoryStackESC_SC_",
+      "sha256": "15b60c9ddabc4d283ff154df9ead6594b48a2bcad1a9f2df5428c04b416c71a6"
+    },
+    {
+      "address": "0x10c4a70",
+      "size": 140,
+      "symbol": "_ZN4Anki8Embedded22NearestNeighborLibraryC2Ev",
+      "sha256": "f7423af0249f4d1bf257ddc35ba5b22c3d7c7c8a3d786a2a10163f9bf68abc0a"
+    },
+    {
+      "address": "0x10c4afc",
+      "size": 1220,
+      "symbol": "_ZN4Anki8Embedded22NearestNeighborLibraryC1ERKNSt6__ndk112basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEEiiPKsSC_SC_SC_ii",
+      "sha256": "0b95cb071cea7c777a1b65dcb03de18c2ced75a5df8708129efcd58ad2d609ca"
+    },
+    {
+      "address": "0x10c4fc0",
+      "size": 784,
+      "symbol": "_ZN4Anki8Embedded22NearestNeighborLibraryC1EPKhS3_PKtiiPKsS7_S7_S7_ii",
+      "sha256": "bf3f0fe5de6ad1b39c1e1f4b20d2d28414984c1636a07ed6a8330da26c7489f5"
+    },
+    {
+      "address": "0x10c52d0",
+      "size": 1584,
+      "symbol": "_ZN4Anki8Embedded22NearestNeighborLibrary18GetNearestNeighborERKNS0_5ArrayIhEERKNS2_IfEEiRiS9_",
+      "sha256": "fe2ff86461f807471ddd02b3c799d30db6a3126e8f815f4f5317c80b89242d59"
+    },
+    {
+      "address": "0x10d0fc8",
+      "size": 260,
+      "symbol": "_ZN4Anki8Embedded12VisionMarker25GetNearestNeighborLibraryEv",
+      "sha256": "a4931a6144bbe3637a3fa3a7766f6922cc42c7f4897619ab809feb7d87bfc85e"
+    },
+    {
+      "address": "0x10d123c",
+      "size": 2200,
+      "symbol": "_ZN4Anki8Embedded12VisionMarker14GetProbeValuesERKNS0_5ArrayIhEERKNS2_IfEEbRN2cv4Mat_IhEE",
+      "sha256": "f3ecc3646470a8d7182ac9af0ca3ccb838e3ee3709e55c8bce9c383c0cd086c5"
+    },
+    {
+      "address": "0x10d1ae4",
+      "size": 888,
+      "symbol": "_ZN4Anki8Embedded12VisionMarker23ComputeBrightDarkValuesERKNS0_5ArrayIhEEfRfS6_Rb",
+      "sha256": "2ebf651d8136fa9670969430d338da7688933f1463e8bb5bf498987070453c7b"
+    },
+    {
+      "address": "0x10d20c4",
+      "size": 424,
+      "symbol": "_ZN4Anki8Embedded12VisionMarker7ExtractERKNS0_5ArrayIhEEhfNS0_11MemoryStackE",
+      "sha256": "79bf5795c0e687cc01a589b49efd34ebbd7df0065bfa1b8378f9dd2c7232c638"
+    },
+    {
+      "address": "0x10d2974",
+      "size": 380,
+      "symbol": "_ZN4Anki8Embedded16LookupMarkerTypeEPKc",
+      "sha256": "e1766091a27a937da238f9dffefd110d0b0dcd51c37226d61000f29e81ad7cea"
+    }
+  ],
+  "probes": {
+    "xAddress": "0x5faae8",
+    "yAddress": "0x5fb2e8",
+    "order": "column-major (X fixed while Y advances)",
+    "xFirst64": [
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7149,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745,
+      7745
+    ],
+    "yFirst64": [
+      7149,
+      7745,
+      8341,
+      8937,
+      9533,
+      10128,
+      10724,
+      11320,
+      11916,
+      12511,
+      13107,
+      13703,
+      14299,
+      14895,
+      15490,
+      16086,
+      16682,
+      17278,
+      17873,
+      18469,
+      19065,
+      19661,
+      20257,
+      20852,
+      21448,
+      22044,
+      22640,
+      23235,
+      23831,
+      24427,
+      25023,
+      25619,
+      7149,
+      7745,
+      8341,
+      8937,
+      9533,
+      10128,
+      10724,
+      11320,
+      11916,
+      12511,
+      13107,
+      13703,
+      14299,
+      14895,
+      15490,
+      16086,
+      16682,
+      17278,
+      17873,
+      18469,
+      19065,
+      19661,
+      20257,
+      20852,
+      21448,
+      22044,
+      22640,
+      23235,
+      23831,
+      24427,
+      25023,
+      25619
+    ],
+    "sampleOffsetX": [
+      0,
+      205,
+      0,
+      -205,
+      0
+    ],
+    "sampleOffsetY": [
+      0,
+      0,
+      205,
+      0,
+      -205
+    ],
+    "fractionalBits": 15,
+    "normalizationMaximum": 255.0
+  },
+  "cubeOrientationExample": [
+    {
+      "label": 73,
+      "degrees": 0.0,
+      "nativeCornerOrder": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    {
+      "label": 74,
+      "degrees": 90.0,
+      "nativeCornerOrder": [
+        1,
+        3,
+        0,
+        2
+      ]
+    },
+    {
+      "label": 75,
+      "degrees": 180.0,
+      "nativeCornerOrder": [
+        3,
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "label": 76,
+      "degrees": 270.0,
+      "nativeCornerOrder": [
+        2,
+        0,
+        3,
+        1
+      ]
+    }
+  ]
+}

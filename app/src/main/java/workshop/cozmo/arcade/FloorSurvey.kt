@@ -7,7 +7,7 @@ import kotlinx.coroutines.CancellationException
 internal suspend fun RobotSession.surveyFloor(): Boolean {
     val token=actionEpoch;val owner=actionOwner
     robot.stop()
-    for(angle in listOf(-.41f,-.12f,-.36f)) {
+    for(angle in listOf(-.36f,-.04f,-.30f)) {
         if(!owns(token,owner)) throw CancellationException("Control changed")
         val requested=SystemClock.elapsedRealtime()
         check(headTo(angle)) { "Head could not reach its floor-survey position" }

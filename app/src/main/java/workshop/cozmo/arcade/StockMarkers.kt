@@ -22,7 +22,10 @@ internal class StockMarkers(context: Context) {
         val count=word();require(count in 1..4096)
         List(count) {
             val type=input.readUnsignedByte();val turn=input.readUnsignedByte();word()
-            val pixels=ByteArray(1024);input.readFully(pixels)
+            val native=ByteArray(1024);input.readFully(native)
+            // Native ProbeCenters_X holds X fixed while Y advances: the dictionary
+            // is column-major. OpenCV image patches below are row-major.
+            val pixels=ByteArray(1024) { i -> native[(i%32)*32+i/32] }
             Template(type,turn,fingerprint(pixels,128),pixels)
         }.filter { it.type !in setOf(3,39) }
     }
@@ -52,10 +55,16 @@ internal class StockMarkers(context: Context) {
     }
     fun match(probes: ByteArray): StockMarkerMatch? {
         if(probes.size!=1024) return null
-        val cutoff=threshold(probes)
-        val count=probes.count { (it.toInt() and 255)>cutoff }
+        // The native nearest-neighbour path uses NORM_MINMAX to 0..255, then
+        // mean absolute grayscale error, rather than thresholding every probe.
+        val low=probes.minOf { it.toInt() and 255 }
+        val high=probes.maxOf { it.toInt() and 255 }
+        if(high-low<20) return null
+        val normalized=ByteArray(1024) { (((probes[it].toInt() and 255)-low)*255/(high-low)).toByte() }
+        val cutoff=threshold(normalized)
+        val count=normalized.count { (it.toInt() and 255)>cutoff }
         if(count !in 35..989) return null
-        val fingerprint=fingerprint(probes,cutoff)
+        val fingerprint=fingerprint(normalized,cutoff)
         var winner: Template?=null
         var best=0.0
         var runnerUp=0.0
@@ -76,8 +85,8 @@ internal class StockMarkers(context: Context) {
             for(template in nearest) {
                 if(template==null) continue
                 var errors=0
-                for(i in probes.indices) if(((probes[i].toInt() and 255)>cutoff)!=((template.pixels[i].toInt() and 255)>127)) errors++
-                val similarity=1-errors/1024.0
+                for(i in normalized.indices) errors+=kotlin.math.abs((normalized[i].toInt() and 255)-(template.pixels[i].toInt() and 255))
+                val similarity=1-errors/(1024.0*255)
                 if(similarity>familyBest) { familyBest=similarity;familyWinner=template }
             }
             if(familyBest>best) { runnerUp=best;best=familyBest;winner=familyWinner }

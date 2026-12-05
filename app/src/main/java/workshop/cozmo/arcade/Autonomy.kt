@@ -7,7 +7,7 @@ internal data class WorldSnapshot(
     val pickedUp: Boolean = false, val unsafe: Boolean = false,
     val charging: Boolean = false, val onCharger: Boolean = false,
     val faces: Int = 0, val familiar: String? = null, val cubes: Int = 0,
-    val tapAt: Long = 0, val trackedCube: Boolean = false, val social: Float = 0f, val excitement: Float = 0f, val hand: Boolean = false, val unidentified: Boolean = false, val rememberedCube: Boolean = false, val carryingCube: Boolean = false, val bored: Boolean = false, val pet: PetKind? = null, val movingCube: Boolean=false, val nearbyMotion: Boolean=false, val navigationReady: Boolean=false
+    val tapAt: Long = 0, val trackedCube: Boolean = false, val social: Float = 0f, val excitement: Float = 0f, val hand: Boolean = false, val unidentified: Boolean = false, val rememberedCube: Boolean = false, val carryingCube: Boolean = false, val bored: Boolean = false, val pet: PetKind? = null, val movingCube: Boolean=false, val nearbyMotion: Boolean=false, val navigationReady: Boolean=false,val cubeSearchReady: Boolean=true
 ) {
     val fresh get() = connected && telemetryAt > 0 && now - telemetryAt in 0..299
     val safe get() = fresh && !unsafe && !pickedUp
@@ -48,7 +48,7 @@ internal class BehaviorPolicy {
             if (world.hand) candidates += Behavior.HAND to 110
             if (world.faces > 0) candidates += Behavior.GREET to (70 + (world.social*10).toInt())
             if (world.tapAt > lastTap && world.now - world.tapAt in 0..1000) candidates += Behavior.TAP to 95
-            if(world.cubes>0 && !world.trackedCube && moving && needs.energy>21 && needs.tune>27)
+            if(world.cubes>0 && !world.trackedCube && world.cubeSearchReady && moving && needs.energy>21 && needs.tune>27)
                 candidates += Behavior.SEEK_CUBE to if(world.rememberedCube) 69 else 68
             if(world.movingCube && world.trackedCube && moving && needs.energy>25 && needs.tune>27) candidates += Behavior.POUNCE to 57
             if (world.trackedCube) candidates += Behavior.CUBE to 35
@@ -58,7 +58,7 @@ internal class BehaviorPolicy {
             if (needs.play > 50 && needs.energy > 40) candidates += Behavior.SONG to 21
             candidates += Behavior.INVITE to if (needs.play < 60) 40 else 22
             if (needs.energy < 25 || needs.tune < 15) candidates += Behavior.REST to 80
-            else if (moving) candidates += Behavior.EXPLORE to 25
+            else if (moving) candidates += Behavior.EXPLORE to 30
             candidates += Behavior.LOOK to 20
         }
         val available=candidates.filter { (b,_) -> world.now>=(deferredUntil[b] ?: 0L) &&

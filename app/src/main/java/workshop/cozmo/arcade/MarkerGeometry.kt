@@ -23,7 +23,10 @@ internal object MarkerGeometry {
             Utils.bitmapToMat(bitmap, rgba); Imgproc.cvtColor(rgba, gray, Imgproc.COLOR_RGBA2GRAY)
             Imgproc.adaptiveThreshold(gray, binary, 255.0, Imgproc.ADAPTIVE_THRESH_GAUSSIAN_C, Imgproc.THRESH_BINARY_INV, 15, 5.0)
             Imgproc.findContours(binary, contours, hierarchy, Imgproc.RETR_LIST, Imgproc.CHAIN_APPROX_SIMPLE)
-            for (c in contours.sortedByDescending { Imgproc.contourArea(it) }.take(50)) {
+            for (c in contours.sortedByDescending { Imgproc.contourArea(it) }) {
+                // Limit accepted quads, not the first fifty raw contours: carpet
+                // and furniture edges must not crowd small cube faces out.
+                if(found.size>=64) break
                 val area = Imgproc.contourArea(c)
                 if (area !in 100.0..(bitmap.width * bitmap.height * 0.65)) continue
                 val curve = MatOfPoint2f(*c.toArray()); val approx = MatOfPoint2f()
@@ -54,14 +57,21 @@ internal object MarkerGeometry {
                             val first=7149.0/32768;val last=25619.0/32768
                             val step=(last-first)/31
                             val lo=-first/step;val hi=(1-first)/step
-                            val probeDest=MatOfPoint2f(Point(lo,lo),Point(hi,lo),Point(hi,hi),Point(lo,hi))
-                            val probeTransform=Imgproc.getPerspectiveTransform(src,probeDest)
-                            val probe=Mat()
-                            try {
-                                Imgproc.warpPerspective(gray,probe,probeTransform,Size(32.0,32.0))
-                                val values=ByteArray(1024);probe.get(0,0,values)
-                                found+=MarkerPanel(ordered,bytes,values)
-                            } finally { probeDest.release();probeTransform.release();probe.release() }
+                            val sum=IntArray(1024)
+                            // Original GetProbeValues averages the center and four
+                            // Q15 offsets (+/-205), using nearest-pixel sampling.
+                            for((dx,dy) in listOf(0 to 0,205 to 0,-205 to 0,0 to 205,0 to -205)) {
+                                val ox=dx/32768.0/step;val oy=dy/32768.0/step
+                                val probeDest=MatOfPoint2f(Point(lo-ox,lo-oy),Point(hi-ox,lo-oy),Point(hi-ox,hi-oy),Point(lo-ox,hi-oy))
+                                val probeTransform=Imgproc.getPerspectiveTransform(src,probeDest)
+                                val probe=Mat()
+                                try {
+                                    Imgproc.warpPerspective(gray,probe,probeTransform,Size(32.0,32.0),Imgproc.INTER_NEAREST)
+                                    val values=ByteArray(1024);probe.get(0,0,values)
+                                    for(i in values.indices) sum[i]+=values[i].toInt() and 255
+                                } finally { probeDest.release();probeTransform.release();probe.release() }
+                            }
+                            found+=MarkerPanel(ordered,bytes,ByteArray(1024) { (sum[it]/5).toByte() })
                         }
                     } finally { src.release();dst.release();transform.release();patch.release() }
                 } finally { curve.release();approx.release() }

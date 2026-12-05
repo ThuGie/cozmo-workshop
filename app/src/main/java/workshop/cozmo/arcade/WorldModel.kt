@@ -245,6 +245,22 @@ internal class LocalWorld {
             !belongsToTarget && !carriedObstacle(it,now) && now-it.at in 0..8000 && x*c+y*s in 0.0..distance && kotlin.math.abs(x*s-y*c)<it.radius+30
         }
     }
+    private data class SearchView(val point: MapPoint,val heading: Double,val at: Long)
+    private val searchViews=java.util.ArrayDeque<SearchView>()
+    fun cubeSearchHeadings(robot: Telemetry,now: Long,limit: Int=3): List<Double> {
+        val origin=robotPosition(robot)
+        val current=mapHeading(robot.heading.toDouble())
+        return (0 until 12).map { -Math.PI+it*Math.PI/6 }.filter { angle ->
+            searchViews.none { previous ->
+                now-previous.at in 0..60000 && hypot(origin.x-previous.point.x,origin.y-previous.point.y)<30 &&
+                    abs(atan2(sin(angle-previous.heading),cos(angle-previous.heading)))<.26
+            }
+        }.sortedBy { abs(atan2(sin(it-current),cos(it-current))) }.take(limit).map(::rawHeading)
+    }
+    fun recordCubeSearchView(robot: Telemetry,at: Long) {
+        searchViews.addLast(SearchView(robotPosition(robot),mapHeading(robot.heading.toDouble()),at))
+        while(searchViews.size>36) searchViews.removeFirst()
+    }
     private val visited = mutableMapOf<Pair<Int,Int>,Int>()
     private var lastVisited: Pair<Int,Int>?=null
     private val movedAt=mutableMapOf<Int,Long>()
@@ -254,7 +270,7 @@ internal class LocalWorld {
         failedTraversals.addLast(FailedTraversal(robot.x,robot.y,robot.heading,now))
         while(failedTraversals.size>16) failedTraversals.removeFirst()
     }
-    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();visited.clear();failedTraversals.clear();movedAt.clear();lastVisited=null }
+    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();searchViews.clear();visited.clear();failedTraversals.clear();movedAt.clear();lastVisited=null }
     fun forget(id: Int, observedAt: Long? = null) {
         positions.remove(id)
         if(observedAt!=null) movedAt[id]=observedAt

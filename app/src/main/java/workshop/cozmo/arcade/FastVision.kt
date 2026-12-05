@@ -57,6 +57,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     private var handJob: Job?=null
     private var faceJob: Job?=null
     private var geometryAt=0L
+    private var markerTraceAt=0L
     private var handStarted=0L
     private var faceStarted=0L
     private var lastHead=0f
@@ -120,6 +121,10 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                     val panels=runCatching { MarkerGeometry.candidates(bitmap).map { it.copy(match=stock?.match(it.probes)) } }
                     val cubeResult=panels.mapCatching { cubes?.scan(bitmap,intrinsics,identities,at,observer,it) }
                     if(cubeResult.isFailure) cubes?.invalidate()
+                    if(SystemClock.elapsedRealtime()-markerTraceAt>2000) {
+                        markerTraceAt=SystemClock.elapsedRealtime()
+                        android.util.Log.i("CozmoVision","${cubes?.status}; camera pose=${observer!=null}; geometry age=${SystemClock.elapsedRealtime()-at} ms")
+                    }
                     val obstacleResult=runCatching { obstacles.scan(bitmap,intrinsics,observer,at,listOfNotNull(carried?.let { cubes?.identifiedMarkers?.get(it) }?.takeIf { it.at==at })) }
                     panels.mapCatching { charger?.scan(bitmap,intrinsics,observer,at,it) }.onFailure { charger?.clear() }
                     cubes?.excludeCharger(charger?.observation,bitmap.width,bitmap.height)

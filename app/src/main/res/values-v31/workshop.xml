@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Workshop" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/workshop_background</item>
+        <item name="android:colorAccent">@color/workshop_mint</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/workshop_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/workshop_mark</item>
+    </style>
+</resources>

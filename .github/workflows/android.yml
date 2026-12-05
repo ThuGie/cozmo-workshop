@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android release APK
 
 on:
   push:
@@ -21,14 +21,33 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - name: Assemble APK (tests deferred)
-        run: ./gradlew --no-daemon :app:assembleDebug
-      - name: Verify the APK signature
-        run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify app/build/outputs/apk/debug/app-debug.apk'
+      - name: Restore release signing keys and certificate lineage
+        if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          ANDROID_DEBUG_KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+          ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          ANDROID_RELEASE_LINEAGE: ${{ secrets.ANDROID_RELEASE_LINEAGE }}
+        run: |
+          set -euo pipefail
+          test -n "$ANDROID_DEBUG_KEYSTORE" && test -n "$ANDROID_RELEASE_KEYSTORE" && test -n "$ANDROID_RELEASE_LINEAGE" || { echo "Missing release signing secrets"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/workshop-signing"
+          printf '%s' "$ANDROID_DEBUG_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/workshop-signing/debug.jks"
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/workshop-signing/release.jks"
+          printf '%s' "$ANDROID_RELEASE_LINEAGE" | base64 --decode > "$RUNNER_TEMP/workshop-signing/release.lineage"
+          echo "WORKSHOP_DEBUG_KEYSTORE=$RUNNER_TEMP/workshop-signing/debug.jks" >> "$GITHUB_ENV"
+          echo "WORKSHOP_RELEASE_KEYSTORE=$RUNNER_TEMP/workshop-signing/release.jks" >> "$GITHUB_ENV"
+          echo "WORKSHOP_SIGNING_LINEAGE=$RUNNER_TEMP/workshop-signing/release.lineage" >> "$GITHUB_ENV"
+      - name: Assemble APK
+        run: ./gradlew --no-daemon :app:assembleRelease
+      - name: Sign release APK and verify update lineage
+        if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        env:
+          WORKSHOP_RELEASE_PASSWORD: ${{ secrets.ANDROID_RELEASE_PASSWORD }}
+        run: python3 scripts/sign_release.py
       - uses: actions/upload-artifact@v7
         with:
-          name: cozmo-workshop-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: cozmo-workshop-release
+          path: app/build/outputs/apk/release/cozmo-workshop.apk
           if-no-files-found: error
 
   publish:
@@ -41,7 +60,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: cozmo-workshop-debug
+          name: cozmo-workshop-release
           path: release
       - name: Publish APK to GitHub Releases
         env:
@@ -49,12 +68,12 @@ jobs:
         run: |
           set -euo pipefail
           tag="android-build-${GITHUB_RUN_NUMBER}"
-          cp release/app-debug.apk release/cozmo-workshop-debug.apk
+          cp release/cozmo-workshop.apk release/cozmo-workshop-release.apk
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" release/cozmo-workshop-debug.apk --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$tag" release/cozmo-workshop-release.apk --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" release/cozmo-workshop-debug.apk \
+            gh release create "$tag" release/cozmo-workshop-release.apk \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
               --title "Android APK build $GITHUB_RUN_NUMBER" \
-              --notes "Automated debug APK from a successful main build. This APK uses a CI debug key and may require a clean install."
+              --notes "Non-debug release APK signed with the private Workshop release key and update lineage from the persistent review key."
           fi

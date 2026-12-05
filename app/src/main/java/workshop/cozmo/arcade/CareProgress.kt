@@ -22,15 +22,26 @@ internal class CareProgress(context: Context) {
     fun elapsed(seconds: Float, connected: Boolean = true) {
         if (seconds <= 0) return
         val now = System.currentTimeMillis()
-        fun decay(value: Float, type: String, slot: Int): Float {
-            if (now < fullUntil[slot]) return value
-            val rates = rules.getJSONObject("decay").getJSONArray((if (connected) "Connected" else "Unconnected") + "DecayRates" + type)
-            var rate = 0.0
-            for (i in 0 until rates.length()) {
-                val r = rates.getJSONObject(i)
-                if (value / 100 >= r.getDouble("Threshold")) { rate = r.getDouble("DecayPerMinute"); break }
+        val started=now-(seconds*1000).toLong()
+        fun decay(value: Float,type: String,slot: Int): Float {
+            var remaining=((now-maxOf(started,fullUntil[slot])).coerceAtLeast(0)/1000.0)
+            if(remaining<=0) return value
+            val rates=rules.getJSONObject("decay").getJSONArray((if(connected) "Connected" else "Unconnected")+"DecayRates"+type)
+            var amount=value/100.0
+            // Integrate each configured band separately. An offline interval can
+            // cross several thresholds, including the unconnected decay floor.
+            for(i in 0 until rates.length()) {
+                val band=rates.getJSONObject(i)
+                val threshold=band.getDouble("Threshold").coerceAtLeast(.03)
+                val rate=band.getDouble("DecayPerMinute")/60
+                if(amount<threshold || rate<=0) continue
+                val timeToBoundary=(amount-threshold)/rate
+                val used=minOf(remaining,timeToBoundary)
+                amount-=used*rate
+                remaining-=used
+                if(remaining<=0) break
             }
-            return (value - rate * 100 * seconds / 60).toFloat().coerceIn(3f, 100f)
+            return (amount*100).toFloat().coerceIn(3f,100f)
         }
         needs = Needs(decay(needs.energy, "Energy", 0), decay(needs.play, "Play", 1), decay(needs.tune, "Repair", 2))
     }
@@ -38,11 +49,19 @@ internal class CareProgress(context: Context) {
         val saved = prefs.getLong("care-saved-at", System.currentTimeMillis())
         elapsed(((System.currentTimeMillis() - saved).coerceIn(0, 30L * 86400_000) / 1000f), false)
     }
-    fun apply(action: String): Boolean {
+    fun apply(action: String, freeplay: Boolean = false): Boolean {
         val now = SystemClock.elapsedRealtime()
         val r = (0 until events.length()).map { events.getJSONObject(it) }.firstOrNull { it.getString("actionId") == action } ?: return false
-        if (lastAction[action]?.let { now - it < r.getLong("cooldownSecs") * 1000 } == true) return false
+        val cooldown=r.getLong("cooldownSecs")*1000
+        val wall=System.currentTimeMillis()
+        val saved=prefs.getLong("care-action-$action",0)
+        if(lastAction[action]?.let { now-it<cooldown }==true) return false
+        if(lastAction[action]==null && saved>0 && wall-saved<cooldown) {
+            if(wall<saved) prefs.edit().putLong("care-action-$action",wall).apply()
+            return false
+        }
         lastAction[action] = now
+        prefs.edit().putLong("care-action-$action",wall).apply()
         val before = listOf(needs.energy, needs.play, needs.tune)
         needs = Needs((needs.energy + r.getDouble("energyDelta") * 100).toFloat().coerceIn(3f, 100f),
             (needs.play + r.getDouble("playDelta") * 100).toFloat().coerceIn(3f, 100f),
@@ -53,7 +72,7 @@ internal class CareProgress(context: Context) {
             tokens++
         }
         if (tokens >= 3) { tokens -= 3; boxes++ }
-        if (r.optInt("freeplaySparksRewardWeight") > 0) sparks = (sparks + 1).coerceAtMost(999)
+        if (freeplay && r.optInt("freeplaySparksRewardWeight") > 0) sparks = (sparks + 1).coerceAtMost(999)
         save()
         return true
     }

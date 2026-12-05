@@ -32,3 +32,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## MediaPipe hand landmarks
+
+The app bundles Google's Hand Landmarker model and uses the MediaPipe Tasks Vision Android library under Apache License 2.0. Model source: https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task. Model SHA-256: fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1. The license is included at `app/src/main/assets/vision/mediapipe-LICENSE.txt`.
+
+## Functional printed-marker interoperability data
+
+`vision/stock-marker-dictionary.bin` contains compact grayscale functional descriptors derived from the supplied Cozmo 3.6.6 native marker-recognition table. It supports the existing printed cube/charger markers; it does not contain stock audio, face animations or UI artwork. Provenance, hashes, class mappings and geometry evidence are recorded in `docs/reference/marker-dictionary.json`. The marker matcher and application behavior are independently implemented.

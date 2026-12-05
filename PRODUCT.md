@@ -4,4 +4,6 @@ A personal Android arcade and robot companion that talks directly to Anki Cozmo 
 
 ## Platform
 
-Android 10 and newer. Verify Android behavior in an emulator, wire behavior against a local test peer, and firmware-specific behavior on a physical Cozmo.
+android
+
+Android 10+ using Jetpack Compose and Material 3. The physical robot is required for autonomous play. Emulator rendering can establish UI layout only; it must not simulate robot acceptance. Preserve Workshop’s original visual identity and use the stock app solely as a behavioral/design reference, with independently authored graphics and media.

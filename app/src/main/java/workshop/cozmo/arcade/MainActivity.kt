@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -44,37 +46,50 @@ private val Shapes = listOf("Circle", "Square", "Triangle")
 class MainActivity : ComponentActivity() {
     private lateinit var live: LiveRobot
     private lateinit var localCompanion: LocalCompanion
-    private val cleanup = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
     private var foreground by mutableStateOf(false)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         live = (application as WorkshopApplication).session.robot
-        localCompanion = LocalCompanion(applicationContext)
+        localCompanion = (application as WorkshopApplication).session.companion
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
         }
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Mint, onPrimary = Ink, background = Ink,
-                surface = Panel, onBackground = Paper, onSurface = Paper, secondary = Amber, secondaryContainer = Mint, onSecondaryContainer = Ink)) {
+                surface = Panel, surfaceVariant = Color(0xFF293938), onBackground = Paper, onSurface = Paper, onSurfaceVariant = Color(0xFFCBDBD3),
+                secondary = Amber, tertiary = Coral, secondaryContainer = Mint, onSecondaryContainer = Ink, outlineVariant=Color(0xFF3D504B))) {
                 Workshop(live, localCompanion, foreground)
             }
         }
     }
     override fun onResume() { super.onResume(); foreground = true }
     override fun onPause() { foreground = false; if (!(application as WorkshopApplication).session.autonomous && !(application as WorkshopApplication).session.busy) live.quiesce(); super.onPause() }
-    override fun onDestroy() { cleanup.launch { localCompanion.close() }; super.onDestroy() }
 }
 
 @Composable
 private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground: Boolean) {
     val preferences = LocalContext.current.getSharedPreferences("workshop", 0)
     val session = (LocalContext.current.applicationContext as WorkshopApplication).session
-    var page by remember { mutableStateOf(if (live.connected) "Home" else "Connect") }
+    var kidsMode by remember { mutableStateOf(preferences.getBoolean("kids-view",true)) }
+    var page by remember { mutableStateOf("Home") }
+    var returnAfterExplorer by remember { mutableStateOf(false) }
+    fun leaveExplorer() {
+        if(returnAfterExplorer && session.actionOwner==ControlOwner.MANUAL) session.resume()
+        returnAfterExplorer=false
+    }
     var pairing by remember { mutableStateOf(false) }
     val ready = live.connected && live.telemetry != null
     val context = LocalContext.current
     var game by remember { mutableStateOf<Game?>(null) }
+    var resumeAfterExtra by remember { mutableStateOf(false) }
+    var extraToken by remember { mutableLongStateOf(-1L) }
+    fun leaveExtraGame() {
+        if(session.owns(extraToken,ControlOwner.ACTIVITY)) {
+            if(resumeAfterExtra) session.resume() else session.pause("Activity ended")
+        }
+        game=null
+    }
     var muted by remember { mutableStateOf(preferences.getBoolean("muted", false)) }
     var reduced by remember { mutableStateOf(preferences.getBoolean("reduced", false)) }
     var volume by remember { mutableIntStateOf(preferences.getInt("robot-volume", 85)) }
@@ -87,49 +102,113 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
             page = "Home"
         } else if (!ready) {
             game = null
-            page = "Connect"
+            if(page=="Explorer") page="Home"
         }
     }
+    LaunchedEffect(pairing) {
+        if(pairing) { delay(8000);if(!live.connected) pairing=false }
+    }
     BackHandler(game != null || page !in setOf("Home", "Connect")) {
-        if (game != null) game = null else page = "Home"
+        if(game!=null) leaveExtraGame() else {
+            if(page=="Explorer") leaveExplorer()
+            page="Home"
+        }
+    }
+    fun navigate(tab: String) {
+        if(game!=null) leaveExtraGame()
+        if(tab=="Explorer" && page!="Explorer") { returnAfterExplorer=session.autonomouslyEngaged;session.takeover(ControlOwner.MANUAL) }
+        else if(page=="Explorer" && tab!="Explorer") leaveExplorer()
+        game=null;page=tab
+    }
+    fun changeView(kids: Boolean) {
+        if(game!=null) leaveExtraGame()
+        if(page=="Explorer") leaveExplorer()
+        page="Home"
+        preferences.edit().putBoolean("kids-view",kids).apply()
+        kidsMode=kids
+    }
+    SideEffect {
+        (context as? android.app.Activity)?.let { activity ->
+            androidx.core.view.WindowCompat.getInsetsController(activity.window,activity.window.decorView).apply {
+                isAppearanceLightStatusBars=kidsMode
+                isAppearanceLightNavigationBars=kidsMode
+            }
+        }
+    }
+    if(kidsMode) {
+        MaterialTheme(colorScheme=KidsColors) { KidsWorkshop(session) { changeView(false) } }
+        return
     }
     Surface(modifier = Modifier.fillMaxSize(), color = Ink) {
-        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 18.dp)) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+        val wide=maxWidth>=600.dp
+        Row(Modifier.fillMaxSize()) {
+        if(wide) NavigationRail(containerColor=Ink) {
+            Spacer(Modifier.weight(1f))
+            listOf("Home","Explorer","Extras").forEach { tab ->
+                NavigationRailItem(selected=game==null && (tab==page || tab=="Extras" && page=="Companion"),
+                    enabled=tab!="Explorer" || ready,onClick={ navigate(tab) },icon={ NavSymbol(tab,game==null && (tab==page || tab=="Extras" && page=="Companion")) },label={ Text(tab) })
+            }
+            Spacer(Modifier.weight(1f))
+        }
+        Column(Modifier.weight(1f).fillMaxHeight().padding(horizontal = 18.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("COZMO WORKSHOP", fontSize = 13.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-                TextButton(onClick = { session.pause("Stopped by user"); game = null; page = "Connect" }) {
-                    Text(if (ready) "Cozmo connected" else "Connect Cozmo")
+                Text("Advanced",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+                TextButton(onClick={ changeView(true) }) { Text("Kids view") }
+                IconButton(onClick={
+                    if(game!=null) leaveExtraGame()
+                    if(page=="Explorer") leaveExplorer()
+                    page="Settings"
+                }) {
+                    Canvas(Modifier.size(24.dp).semantics { contentDescription="Settings" }) {
+                        val c=Mint;val w=2.dp.toPx()
+                        for(i in 0..2) {
+                            val y=size.height*(.2f+i*.3f)
+                            drawLine(c,Offset(size.width*.1f,y),Offset(size.width*.9f,y),w)
+                            drawCircle(c,3.dp.toPx(),Offset(size.width*(if(i%2==0) .35f else .65f),y))
+                        }
+                    }
+                }
+                TextButton(onClick = {
+                    if (session.active) {
+                        returnAfterExplorer=false
+                        session.pause("Disconnecting")
+                        context.stopService(Intent(context, RobotSessionService::class.java))
+                    }
+                    game = null; page = "Connect"
+                }) {
+                    Text(if (session.active) "Disconnect" else "Connect")
                 }
             }
             if (ready) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(session.activity, Modifier.weight(1f), color = Mint)
-                OutlinedButton(onClick = { session.pause("Stopped by user"); game = null; page = "Home" }) { Text("Stop") }
+                Button(onClick = { session.pause("Stopped by user"); game = null; page = "Home" },colors=ButtonDefaults.buttonColors(containerColor=Coral,contentColor=Ink)) { Text("Stop") }
             }
             val dockState = live.telemetry
             if (ready && dockState?.onCharger == true) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = foreground && !dockState.unsafe, onClick = { session.takeover(ControlOwner.MANUAL); live.leaveCharger() }) {
+                    Button(enabled = foreground && !dockState.unsafe, onClick = session::departCharger) {
                         Text("Drive off charger")
                     }
-                    OutlinedButton(onClick = { session.pause("Stopped by user"); game = null; page = "Home" }) { Text("Stop") }
+                    Button(onClick = { session.pause("Stopped by user"); game = null; page = "Home" },colors=ButtonDefaults.buttonColors(containerColor=Coral,contentColor=Ink)) { Text("Stop") }
                 }
-                Text("Clear the floor in front of Cozmo first.", color = Amber)
+                Text("Cozmo is on the charger.", color = Amber)
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 key(game, page) {
                     val selected = game
                     when {
-                        selected != null -> GameScreen(selected, muted, reduced, foreground, live, { live.stop(); game = null })
+                        selected != null -> GameScreen(selected,muted,reduced,foreground,live,::leaveExtraGame)
                         page == "Extras" -> Column(Modifier.verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Surface(color = Mint, contentColor = Ink, shape = RoundedCornerShape(20.dp)) {
                                 Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("Extra games", fontSize = 40.sp, fontWeight = FontWeight.Black, lineHeight = 42.sp)
-                                        Text("Workshop games · original games in development")
+                                        Text("Workshop games · original games on Home")
                                     }
                                     Eyes(Modifier.size(108.dp, 72.dp), "Happy", reduced)
                                 }
@@ -137,7 +216,11 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                             OutlinedButton(onClick = { page = "Companion" }) { Text("Chat and soundboard") }
                             Game.entries.filter { it != Game.DIRECTOR }.forEachIndexed { index, item ->
                                 val best = preferences.getInt("best-${item.name}", 0)
-                                Surface(onClick = { session.takeover(ControlOwner.ACTIVITY); game = item }, color = Panel, shape = RoundedCornerShape(14.dp)) {
+                                Surface(onClick = {
+                                    resumeAfterExtra=session.autonomouslyEngaged
+                                    extraToken=session.takeover(ControlOwner.ACTIVITY)
+                                    game=item
+                                }, color = Panel, shape = RoundedCornerShape(14.dp)) {
                                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                         CubeArt(index % 3, Modifier.size(38.dp))
@@ -150,65 +233,63 @@ private fun Workshop(live: LiveRobot, localCompanion: LocalCompanion, foreground
                                 }
                             }
                         }
-                        page == "Home" -> SessionHome(session)
-                        page == "Explorer" -> LiveExplorer(live, foreground)
+                        page == "Home" -> SessionHome(session) { page="Connect" }
+                        page == "Settings" -> WorkshopSettings(session,muted,{ value ->
+                            muted=value;preferences.edit().putBoolean("muted",value).apply();live.refreshAudioSettings()
+                        },reduced,{ value -> reduced=value;preferences.edit().putBoolean("reduced",value).apply() },volume,{ level ->
+                            volume=level;preferences.edit().putInt("robot-volume",level).apply();live.setSpeakerVolume(level)
+                        },onPersonality={ page="Companion" },onClose={
+                            context.stopService(Intent(context,RobotSessionService::class.java))
+                            (context as? android.app.Activity)?.finishAndRemoveTask()
+                        })
+                        page == "Explorer" -> {
+                            LaunchedEffect(Unit) { preferences.edit().putBoolean("explorer-used",true).apply() }
+                            LiveExplorer(live, foreground)
+                        }
                         page == "Companion" -> Companion(live, localCompanion, muted, foreground, volume) { level ->
                             volume = level
                             preferences.edit().putInt("robot-volume", level).apply()
                             live.setSpeakerVolume(level)
                         }
                         else -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Title("Connect Cozmo")
-                            Text("Power on Cozmo, close the stock app, and join the Wi-Fi network shown on his face.")
+                            Title("Let’s wake Cozmo")
+                            MoodFace(Mood.SLEEPY,Modifier.fillMaxWidth().height(100.dp))
+                            Text("Place Cozmo on his charger and power him on. Close any other Cozmo app, then join the Wi-Fi network shown on his face.")
                             Text(live.status, color = Mint)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }) { Text("Wi-Fi settings") }
-                                Button(onClick = {
+                                Button(enabled=!pairing,onClick = {
                                     if (ready) { pairing = false; context.startService(Intent(context, RobotSessionService::class.java).setAction("disconnect")) }
                                     else { pairing = true; context.startForegroundService(Intent(context, RobotSessionService::class.java).setAction("connect")) }
-                                }) { Text(if (live.connected) "Disconnect" else "Connect") }
+                                }) { Text(if(pairing) "Connecting…" else if (live.connected) "Disconnect" else "Wake Cozmo") }
                             }
-                            if (ready) {
-                                Text("${live.cubeIds.size} connected · ${live.discoveredCubes} found · ${live.rememberedCubes} remembered")
-                                OutlinedButton(onClick = live::discoverCubes) { Text("Find cubes") }
-                                RobotVolume(volume) { level ->
-                                    volume = level
-                                    preferences.edit().putInt("robot-volume", level).apply()
-                                    live.setSpeakerVolume(level)
-                                }
-                                Button(onClick = { page = "Home" }) { Text("Open home") }
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Mute sounds", Modifier.weight(1f))
-                                Switch(muted, { muted = it; preferences.edit().putBoolean("muted", it).apply() })
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Reduce motion", Modifier.weight(1f))
-                                Switch(reduced, { reduced = it; preferences.edit().putBoolean("reduced", it).apply() })
-                            }
+                            if(pairing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text("Once connected, Freeplay can continue with the screen locked. Stop is always within reach.")
+                            TextButton(onClick={ page="Settings" }) { Text("Sound, movement & personality settings") }
+
                         }
                     }
                 }
             }
-            NavigationBar(containerColor = Ink) {
+            if(!wide) NavigationBar(containerColor = Ink) {
                 listOf("Home", "Explorer", "Extras").forEach { tab ->
                     NavigationBarItem(selected = game == null && (tab == page || tab == "Extras" && page == "Companion"),
-                        enabled = ready, onClick = {
-                            if (tab == "Explorer") session.takeover(ControlOwner.MANUAL)
-                            else if (page == "Explorer" && tab == "Home") session.resume()
-                            game = null; page = tab
+                        enabled = tab!="Explorer" || ready, onClick = {
+                            navigate(tab)
                         },
-                        icon = { NavSymbol(tab) }, label = { Text(tab) })
+                        icon = { NavSymbol(tab,game==null && (tab==page || tab=="Extras" && page=="Companion")) }, label = { Text(tab) })
                 }
             }
         }
     }
+    }
+    }
 }
 
 @Composable
-private fun NavSymbol(tab: String) {
+private fun NavSymbol(tab: String,selected: Boolean=false) {
     Canvas(Modifier.size(24.dp)) {
-        val color = Mint
+        val color = if(selected) Ink else Mint
         val stroke = 2.dp.toPx()
         fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(color,
             Offset(size.width*x1,size.height*y1),Offset(size.width*x2,size.height*y2),stroke)
@@ -262,6 +343,8 @@ private fun Eyes(modifier: Modifier, expression: String, reduced: Boolean = fals
 
 @Composable
 private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground: Boolean, live: LiveRobot, back: () -> Unit) {
+    val session=(LocalContext.current.applicationContext as WorkshopApplication).session
+    val ownerToken=remember(game,live) { session.actionEpoch }
     val preferences = LocalContext.current.getSharedPreferences("workshop", 0)
     var level by remember { mutableIntStateOf(1) }
     var cubes by remember { mutableIntStateOf(3) }
@@ -284,10 +367,12 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
         else -> null
     }
     val ready = blocker == null
-    val canAct by rememberUpdatedState(ready && foreground)
+    val canAct by rememberUpdatedState(ready && foreground && session.owns(ownerToken,ControlOwner.ACTIVITY))
     DisposableEffect(live) { onDispose {
-        live.stop()
-        if (cubePlay) live.cubeIds.indices.forEach { live.lightCube(it, 0) }
+        if(session.owns(ownerToken,ControlOwner.ACTIVITY)) {
+            live.stop()
+            if(cubePlay) live.cubeIds.indices.forEach { live.lightCube(it,0) }
+        }
     } }
     fun start(practice: Boolean) {
         model = Round(game, level, cubes, practice)
@@ -349,7 +434,7 @@ private fun GameScreen(game: Game, muted: Boolean, reduced: Boolean, foreground:
                     live.drive(1, 0)
                     delay(85)
                 }
-            } finally { live.stop() }
+            } finally { if(session.owns(ownerToken,ControlOwner.ACTIVITY)) live.stop() }
         }
     }
     LaunchedEffect(live.telemetry, round) {
@@ -528,10 +613,15 @@ private fun Companion(
     val session = (context.applicationContext as WorkshopApplication).session
     val speech = remember { OfflineSpeech(context) }
     val scope = rememberCoroutineScope()
-    var prepared by remember { mutableStateOf(false) }
+    var prepared by remember { mutableStateOf(local.ready) }
     var loading by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf(false) }
-    var modelStatus by remember { mutableStateOf(if (local.installed) "Model imported" else "Scripted replies") }
+    var modelStatus by remember { mutableStateOf(if (local.ready) "On-device replies" else if (local.installed) "Model imported" else "Scripted replies") }
+    LaunchedEffect(local.modelRevision,local.download.state.phase) {
+        prepared=local.ready
+        if(local.ready) modelStatus="On-device replies"
+        else if(local.installed) modelStatus="Model installed · ready to load"
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             loading = true
@@ -541,16 +631,24 @@ private fun Companion(
                 modelStatus = "Model imported"
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { modelStatus = "Could not import that model" }
+            catch (_: LinkageError) { modelStatus = "This phone could not load that model" }
             finally { loading = false }
         }
     }
-    DisposableEffect(speech) { onDispose { speech.close() } }
+    val returnToFreeplay = remember { session.autonomouslyEngaged }
+    var companionToken by remember { mutableStateOf<Long?>(null) }
+    fun takeControl(): Long = session.takeover(ControlOwner.ACTIVITY).also { companionToken = it }
+    DisposableEffect(speech) { onDispose {
+        speech.close()
+        if (returnToFreeplay && companionToken?.let { session.owns(it, ControlOwner.ACTIVITY) } == true) session.resume()
+    } }
     var expression by remember { mutableStateOf(Mood.HAPPY) }
     var soundboard by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var response by remember { mutableStateOf(CompanionReply("Hello, human!", "Happy")) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Title("Companion")
+        PersonalitySetup(local,enabled=!asking && !loading) { picker.launch(arrayOf("*/*")) }
         MoodFace(expression, Modifier.fillMaxWidth().height(140.dp))
         if (live.connected) RobotVolume(volume, onVolume)
         Column {
@@ -558,7 +656,7 @@ private fun Companion(
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     row.forEach { item ->
                         FilterChip(expression == item, {
-                            session.takeover(ControlOwner.ACTIVITY)
+                            takeControl()
                             expression = item
                             live.express(item)
                             if (!muted) live.speakChirp(item)
@@ -575,11 +673,24 @@ private fun Companion(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { cue ->
                         OutlinedButton(enabled = !muted && live.connected, onClick = {
-                            session.takeover(ControlOwner.ACTIVITY)
+                            takeControl()
                             expression = cue.mood
                             live.express(cue.mood)
                             live.playCue(cue)
                         }) { Text(cue.title) }
+                    }
+                }
+            }
+            if(soundboard) {
+                Text("Vocal expressions")
+                VoiceIntent.entries.chunked(2).forEach { row ->
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        row.forEach { intent ->
+                            OutlinedButton(enabled=live.connected && !muted,onClick={
+                                takeControl()
+                                session.vocal(intent)
+                            }) { Text(intent.name.lowercase().replace('_',' ').replaceFirstChar { it.uppercase() }) }
+                        }
                     }
                 }
             }
@@ -596,17 +707,24 @@ private fun Companion(
         OutlinedTextField(message, { message = it.take(160) }, label = { Text("Say something to Cozmo") },
             singleLine = true, modifier = Modifier.fillMaxWidth())
         Button(enabled = message.isNotBlank() && !asking, onClick = {
-            val requestToken = session.takeover(ControlOwner.ACTIVITY)
+            val requestToken = takeControl()
             val prompt = message
             val detected = live.detection.takeIf { it.fresh }
             val scene = if (detected == null) "Camera observations unavailable"
-                else "${detected.faces} visible faces, course markers ${detected.markers.sorted()}, scene labels ${live.sceneLabels}"
+                else "${detected.faces} visible faces, course markers ${detected.markers.sorted()}"
             message = ""
             asking = true
             scope.launch {
                 try {
                     val fallback = ScriptedResponder.reply(prompt, if (live.telemetry?.charging == true) "Charging" else "Ready")
-                    val generated = if (prepared) local.reply(prompt, expression, scene) else null
+                    val generated = if(local.installed) {
+                        try {
+                            local.prepare();prepared=true
+                            local.reply(prompt,expression,scene).also { modelStatus=local.replyStatus }
+                        } catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                        catch(_: Exception) { modelStatus="Model unavailable · scripted reply";null }
+                        catch(_: LinkageError) { modelStatus="AI runtime unavailable · scripted reply";null }
+                    } else { modelStatus="Scripted reply · import a local model for AI";null }
                     response = generated?.let { CompanionReply(it, expression.label) } ?: fallback
                     if (!muted) {
                         val frames = speech.synthesize(response.text, expression)
@@ -619,7 +737,7 @@ private fun Companion(
         }) { Text(if (asking) "Thinking…" else "Say it") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = message.isNotBlank() && !muted && !asking, onClick = {
-                val requestToken = session.takeover(ControlOwner.ACTIVITY)
+                val requestToken = takeControl()
                 val words = message
                 message = ""
                 asking = true
@@ -635,11 +753,15 @@ private fun Companion(
 
         }
         Text(modelStatus, color = Mint)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(checked=session.personalityEnabled, onCheckedChange=session::enablePersonality)
+            Text("Spontaneous personality")
+        }
+        Text(session.personalityStatus)
+        if(session.personalityLine.isNotBlank()) Text(session.personalityLine, color=Mint)
+        Text("Uses the imported local model to comment on fresh observations and chosen activities during Freeplay.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = !asking && !loading, onClick = { picker.launch(arrayOf("*/*")) }) {
-                Text("Import local model")
-            }
-            if (local.installed && !prepared) OutlinedButton(enabled = !loading, onClick = {
+            if (local.installed && !prepared) OutlinedButton(enabled = !loading && !local.download.state.active, onClick = {
                 scope.launch {
                     loading = true
                     modelStatus = "Loading model…"

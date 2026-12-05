@@ -30,7 +30,21 @@ enum class Mood(val label: String, val pitch: Float) {
     }
 }
 
-internal fun encodeFace(mood: Mood): ByteArray = encodeFacePixels { x, y -> mood.lit(x, y) }
+internal fun encodeFace(mood: Mood): ByteArray {
+    val pixels=ProceduralEyes.render(mood)
+    return encodeDisplayFrame(pixels)
+}
+
+internal fun encodeDisplayFrame(pixels: BooleanArray): ByteArray {
+    require(pixels.size==128*32)
+    for(columns in intArrayOf(1,2,4,8)) {
+        val encoded=encodeFacePixels { x,y -> pixels[y*128+(x/columns*columns+columns/2).coerceAtMost(127)] }
+        if(encoded.size<=188) return encoded
+    }
+    // The compressed firmware message has a fixed limit. Retain readable eyes
+    // if a future authored frame is too detailed for that limit.
+    return encodeFacePixels { x,y -> (x in 31..52 || x in 75..96) && y in 7..24 }
+}
 
 internal fun encodeFacePixels(pixel: (Int, Int) -> Boolean): ByteArray {
     val bytes = mutableListOf<Int>()
@@ -80,7 +94,7 @@ internal fun encodeCozmoSample(sample: Int): Byte {
     return ((if (pcm < 0) 0x80 else 0) or (exponent shl 4) or mantissa).toByte()
 }
 
-internal fun packLeveledSpeech(pcm: IntArray): List<ByteArray> {
+internal fun packLeveledSpeech(pcm: IntArray, targetRms: Double = 15000.0, raiseOnly: Boolean = true): List<ByteArray> {
     val peak = pcm.maxOfOrNull { kotlin.math.abs(it) } ?: return emptyList()
     val threshold = maxOf(128, peak / 18)
     var active = 0
@@ -91,7 +105,7 @@ internal fun packLeveledSpeech(pcm: IntArray): List<ByteArray> {
         active++
     }
     val rms = if (active == 0) 0.0 else kotlin.math.sqrt(energy / active)
-    val scale = if (rms == 0.0) 1.0 else (15000.0 / rms).coerceIn(1.0, 10.0)
+    val scale = if (rms == 0.0) 1.0 else (targetRms / rms).coerceIn(if(raiseOnly) 1.0 else 0.1, if(raiseOnly) 10.0 else 2.0)
     return List((pcm.size + 743) / 744) { frame ->
         ByteArray(744) { index ->
             val sample = pcm.getOrElse(frame * 744 + index) { 0 }
@@ -119,19 +133,29 @@ internal enum class SoundCue(val title: String, val mood: Mood) {
 
     fun frames(): List<ByteArray> = vocalize(when (this) {
         GREETING -> VoiceIntent.GREETING
-        GOODBYE -> VoiceIntent.SIGH
-        THINKING, TIE -> VoiceIntent.CURIOUS
-        WIN, READY -> VoiceIntent.DELIGHT
-        MISS -> VoiceIntent.DISAPPOINTMENT
-        CUBE_FOUND, PICKED_UP -> VoiceIntent.SURPRISE
+        GOODBYE -> VoiceIntent.GOODBYE
+        THINKING, TIE -> VoiceIntent.THINK
+        WIN -> VoiceIntent.WIN
+        READY -> VoiceIntent.ANTICIPATION
+        MISS -> VoiceIntent.LOSE
+        CUBE_FOUND -> VoiceIntent.SURPRISE
+        PICKED_UP -> VoiceIntent.PICKUP
         CUBE_TAP -> VoiceIntent.GIGGLE
         SNACK -> VoiceIntent.SNACK
-        CHARGING -> VoiceIntent.SLEEP
+        CHARGING -> VoiceIntent.CHARGING
         WARNING -> VoiceIntent.FRUSTRATION
         CHECKUP -> VoiceIntent.CHECKUP
     }, System.nanoTime().toInt())
 }
 internal class CameraAssembler {
+    var lastFrameTimestamp=0L;private set
+    var frameArrivedAt=0L;private set
+    var nativeWidth=0;private set
+    var nativeHeight=0;private set
+    var color=false;private set
+    private var completed: Int?=null
+    private var frameEncoding=0
+    private var frameResolution=0
     private var frame = 0
     private var next = 0
     private var count = 0
@@ -140,7 +164,7 @@ internal class CameraAssembler {
     fun append(payload: ByteArray): Bitmap? {
         if (payload.size < 20) return null
         val header = payload.reader()
-        header.position(4)
+        val timestamp=header.int.toLong() and 0xffffffffL
         val id = header.int
         header.int
         val encoding = header.u8()
@@ -150,14 +174,18 @@ internal class CameraAssembler {
         header.short
         val length = header.u16()
         if ((total != 0 && index >= total) || length != header.remaining() || resolution != 4) return null
+        if(index==0 && completed?.let { (id-it).toInt()<=0 }==true) return null
         if (index == 0) {
+            lastFrameTimestamp=timestamp
+            frameArrivedAt=android.os.SystemClock.elapsedRealtime()
+            frameEncoding=encoding;frameResolution=resolution
             frame = id
             count = total
             next = 0
             bytes.reset()
         }
         // Some firmware reports the chunk count only in the final chunk.
-        if (id != frame || index != next || count != 0 && total != 0 && count != total ||
+        if (id != frame || timestamp!=lastFrameTimestamp || encoding!=frameEncoding || resolution!=frameResolution || index != next || count != 0 && total != 0 && count != total ||
             bytes.size() + length > 320 * 240 * 3) return null
         if (total > 0) count = total
         bytes.write(payload, 20, length)
@@ -170,6 +198,8 @@ internal class CameraAssembler {
             else -> return null
         }
         val bitmap = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size) ?: return null
+        completed=id;nativeWidth=bitmap.width;nativeHeight=bitmap.height
+        color=when(encoding) { 5->false;6,7->true;else->data.firstOrNull()?.toInt()!=0 }
         return if (bitmap.width == 160 && bitmap.height == 240) Bitmap.createScaledBitmap(bitmap, 320, 240, true)
         else bitmap
     }

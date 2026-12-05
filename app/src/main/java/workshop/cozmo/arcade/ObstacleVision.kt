@@ -1,0 +1,125 @@
+package workshop.cozmo.arcade
+
+import android.graphics.Bitmap
+import org.opencv.android.OpenCVLoader
+import org.opencv.android.Utils
+import org.opencv.calib3d.Calib3d
+import org.opencv.core.*
+import org.opencv.imgproc.Imgproc
+import org.opencv.video.Video
+import kotlin.math.*
+
+/** Temporal triangulation from real camera frames and measured robot poses.
+ * Empty output means insufficient evidence, never that the floor is clear.
+ * Operating thresholds require physical calibration; cliff protection is separate. */
+internal class ObstacleVision: AutoCloseable {
+    private data class V(val x: Double,val y: Double,val z: Double) {
+        operator fun plus(b: V)=V(x+b.x,y+b.y,z+b.z)
+        operator fun minus(b: V)=V(x-b.x,y-b.y,z-b.z)
+        operator fun times(t: Double)=V(x*t,y*t,z*t)
+        fun dot(b: V)=x*b.x+y*b.y+z*b.z
+        fun length()=sqrt(dot(this))
+        fun unit()=this*(1/length().coerceAtLeast(1e-9))
+    }
+    @Volatile var available=false;private set
+    @Volatile var ground: List<GroundRegion> = emptyList();private set
+    private var anchor: Mat?=null
+    private var anchorPose: CameraRobotPose?=null
+    private var anchorAt=0L
+    @Volatile private var resetPending=true
+    fun invalidate() { resetPending=true }
+    private fun reset() { anchor?.release();anchor=null;anchorPose=null;anchorAt=0;available=false;ground=emptyList() }
+    private fun replace(gray: Mat,pose: CameraRobotPose,at: Long) {
+        anchor?.release();anchor=gray.clone();anchorPose=pose;anchorAt=at
+    }
+    private fun world(pose: CameraRobotPose,f: Double,d: Double,r: Double): V {
+        val p=pose.cameraPoint(f,d,r);val h=pose.heading.toDouble()
+        return V(pose.x+p.forward*cos(h)+p.right*sin(h),pose.y+p.forward*sin(h)-p.right*cos(h),p.height)
+    }
+    private fun rays(points: MatOfPoint2f,c: CameraCalibration,pose: CameraRobotPose): List<V> {
+        val matrix=Mat.eye(3,3,CvType.CV_64F)
+        val distortion=MatOfDouble(*(if(c.distortion.isEmpty()) List(8) { 0.0 } else c.distortion).toDoubleArray())
+        val normalized=MatOfPoint2f()
+        // Explicitly remove skew: OpenCV's pinhole functions use fx/fy/cx/cy.
+        val deskewed=MatOfPoint2f(*points.toArray().map { Point(it.x-c.fx*c.skew*(it.y-c.cy)/c.fy,it.y) }.toTypedArray())
+        try {
+            matrix.put(0,0,c.fx);matrix.put(1,1,c.fy);matrix.put(0,2,c.cx);matrix.put(1,2,c.cy)
+            Calib3d.undistortPoints(deskewed,normalized,matrix,distortion)
+            val origin=world(pose,0.0,0.0,0.0)
+            return normalized.toArray().map { (world(pose,1.0,it.y,it.x)-origin).unit() }
+        } finally { matrix.release();distortion.release();normalized.release();deskewed.release() }
+    }
+    fun scan(bitmap: Bitmap,calibration: CameraCalibration?,pose: CameraRobotPose?,at: Long): List<VisualObstacle> {
+        if(resetPending) { resetPending=false;reset() }
+        ground=emptyList();available=false
+        if(calibration==null || pose==null || abs(at-pose.at)>150 || !OpenCVLoader.initLocal()) return emptyList()
+        available=true
+        val rgba=Mat();val gray=Mat()
+        try {
+            Utils.bitmapToMat(bitmap,rgba);Imgproc.cvtColor(rgba,gray,Imgproc.COLOR_RGBA2GRAY)
+            val previous=anchor;val before=anchorPose
+            if(previous==null || before==null || previous.size()!=gray.size() || at-anchorAt>800) {
+                replace(gray,pose,at);return emptyList()
+            }
+            val originA=world(before,0.0,0.0,0.0);val originB=world(pose,0.0,0.0,0.0)
+            val baseline=(originB-originA).length()
+            val yaw=atan2(sin((pose.heading-before.heading).toDouble()),cos((pose.heading-before.heading).toDouble()))
+            if(baseline>60 || abs(yaw)>.08 || abs(pose.headAngle-before.headAngle)>.04 || abs(pose.pitch-before.pitch)>.04) {
+                replace(gray,pose,at);return emptyList()
+            }
+            if(baseline<8) return emptyList()
+            val corners=MatOfPoint();val source=MatOfPoint2f();val target=MatOfPoint2f();val back=MatOfPoint2f()
+            val status=MatOfByte();val backStatus=MatOfByte();val error=MatOfFloat();val backError=MatOfFloat()
+            try {
+                Imgproc.goodFeaturesToTrack(previous,corners,100,.015,6.0)
+                source.fromArray(*corners.toArray())
+                if(source.empty()) { replace(gray,pose,at);return emptyList() }
+                Video.calcOpticalFlowPyrLK(previous,gray,source,target,status,error,Size(15.0,15.0),2)
+                Video.calcOpticalFlowPyrLK(gray,previous,target,back,backStatus,backError,Size(15.0,15.0),2)
+                val a=source.toArray();val b=target.toArray();val returned=back.toArray()
+                val ok=status.toArray();val reverseOk=backStatus.toArray();val errors=error.toArray()
+                val c=calibration.forImage(bitmap.width,bitmap.height)
+                val raysA=rays(source,c,before);val raysB=rays(target,c,pose)
+                val samples=mutableListOf<Pair<V,Double>>()
+                val groundSamples=mutableListOf<V>()
+                for(i in a.indices) {
+                    if(i>=b.size || i>=returned.size || i>=ok.size || i>=reverseOk.size || i>=errors.size || ok[i].toInt()==0 || reverseOk[i].toInt()==0 || errors[i]>15) continue
+                    if(hypot(a[i].x-returned[i].x,a[i].y-returned[i].y)>1.0) continue
+                    if(b[i].x !in 3.0..bitmap.width-4.0 || b[i].y !in 3.0..bitmap.height-4.0) continue
+                    val u=raysA[i];val v=raysB[i];val cosine=u.dot(v)
+                    val denominator=1-cosine*cosine
+                    if(denominator<.0003) continue
+                    val w=originA-originB;val d=u.dot(w);val e=v.dot(w)
+                    val ta=(cosine*e-d)/denominator;val tb=(e-cosine*d)/denominator
+                    if(ta !in 30.0..700.0 || tb !in 30.0..700.0) continue
+                    val pointA=originA+u*ta;val pointB=originB+v*tb;val gap=(pointA-pointB).length()
+                    if(gap>5) continue
+                    val point=(pointA+pointB)*.5
+                    if(hypot(point.x-pose.x,point.y-pose.y)>450) continue
+                    if(point.z in -7.0..10.0 && gap<3) groundSamples+=point
+                    if(point.z !in 16.0..220.0) continue
+                    samples+=point to (1-gap/8).coerceIn(0.0,1.0)
+                }
+                val obstacles=samples.groupBy { floor(it.first.x/25).toInt() to floor(it.first.y/25).toInt() }.values.mapNotNull { group ->
+                    if(group.size<3) return@mapNotNull null
+                    val confidence=group.map { it.second }.average()
+                    if(confidence<.75) return@mapNotNull null
+                    VisualObstacle(group.map { it.first.x }.average(),group.map { it.first.y }.average(),
+                        group.map { it.first.z }.average(),25.0,confidence,at)
+                }
+                if(groundSamples.size>=6) {
+                    val points=MatOfPoint(*groundSamples.map { Point(it.x,it.y) }.toTypedArray())
+                    val hull=MatOfInt()
+                    try {
+                        Imgproc.convexHull(points,hull)
+                        val polygon=hull.toArray().map { groundSamples[it] }.map { MapPoint(it.x,it.y) }
+                        if(polygon.size>=3) ground=listOf(GroundRegion(polygon,.85,at))
+                    } finally { points.release();hull.release() }
+                }
+                replace(gray,pose,at)
+                return obstacles
+            } finally { listOf(corners,source,target,back,status,backStatus,error,backError).forEach { it.release() } }
+        } finally { rgba.release();gray.release() }
+    }
+    override fun close() { reset() }
+}

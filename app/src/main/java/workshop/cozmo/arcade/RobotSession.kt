@@ -781,7 +781,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             if (behavior == Behavior.EXPLORE && movement) {
                 // Continue through bounded route changes rather than returning to
                 // idle selection after every short scout or blocked heading.
-                freeplaySound(VoiceIntent.ANTICIPATION)
+                val sadStart=restingExpression()==Mood.SAD
+                if(!sadStart) freeplaySound(VoiceIntent.ANTICIPATION)
                 repeat(4) { leg ->
                 if(!lease.valid(token,ControlOwner.AUTONOMY) || !robot.telemetryFresh || robot.telemetry?.blocked!=false) return@launch
                 if(heldCubeId==null && (robot.telemetry?.liftHeight ?: 32f)>40f) {
@@ -810,7 +811,13 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 var steerAt=0L
                 var previousX=origin.x;var previousY=origin.y
                 var progressAt=SystemClock.elapsedRealtime()
-                if(leg==0) { expression=Mood.CURIOUS;faceAt(Mood.CURIOUS,0f,1.15f,800) }
+                var sadWalk=leg==0 && sadStart
+                val sadWalkEnd=SystemClock.elapsedRealtime()+2400
+                if(sadWalk) {
+                    robot.setHead(-.22f)
+                    faceAt(Mood.SAD,0f,.85f,2100)
+                    freeplaySound(VoiceIntent.SIGH,Mood.SAD)
+                } else if(leg==0) faceAt(Mood.CURIOUS,0f,1.15f,800)
                 try {
                     while(SystemClock.elapsedRealtime()<end) {
                         if(!lease.valid(token,ControlOwner.AUTONOMY) || robot.telemetry?.blocked!=false) return@launch
@@ -841,7 +848,12 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         // cube poses and the obstacle map above can veto this route.
                         val distanceFromStart=kotlin.math.hypot(state.x-origin.x,state.y-origin.y)
                         if(distanceFromStart>900f) break
-                        if(distanceFromStart-voicedProgress>=180f) {
+                        if(sadWalk && SystemClock.elapsedRealtime()>=sadWalkEnd) {
+                            sadWalk=false
+                            robot.setHead(-.06f)
+                            voicedProgress=distanceFromStart
+                        }
+                        if(!sadWalk && distanceFromStart-voicedProgress>=180f) {
                             voicedProgress=distanceFromStart
                             val glance=if((voicedProgress/180).toInt()%2==1) .13f else .04f
                             robot.setHead(glance)
@@ -875,7 +887,11 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                             progressAt=SystemClock.elapsedRealtime()
                             continue
                         }
-                        val speed=if(seen.depth?.caution==true) 40f else RobotMotion.MAX_WHEEL_MMPS
+                        val speed=when {
+                            seen.depth?.caution==true -> 40f
+                            sadWalk -> RobotMotion.MAX_WHEEL_MMPS*.75f
+                            else -> RobotMotion.MAX_WHEEL_MMPS
+                        }
                         robot.driveVelocity(speed,(error*1.9).toFloat().coerceIn(-1.25f,1.25f))
                         delay(65)
                     }

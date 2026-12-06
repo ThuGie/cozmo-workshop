@@ -1465,3 +1465,5 @@ Put-down dispatch uses the observed face/cube combination. Ordinary choices reta
 Hiking periodically steers toward less-visited space while moving, uses differential wheel speeds for curves and makes head glances after measured travel. Its steering gains, glance angles and timing are Workshop tuning. Map queries, physical cliff signals and stale-telemetry cancellation stay active. The original separately configures drive start, loop and end triggers. Its six driving loop variants carry distinct eye/head timelines and audio events.
 
 Remaining differences include exact native chooser arbitration, all objective-based fist-bump probabilities, beacon delivery, complete unlock gates, every recorded voice variant and identical motion choreography. Configuration and successful compilation do not establish physical acceptance.
+
+Open-ground travel in 0.3.29 requests 200 mm/s. A sad Freeplay departure uses a lowered head, a sigh and 150 mm/s for up to 2.4 seconds. These speeds and the sad walk are Workshop design choices.

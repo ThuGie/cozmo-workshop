@@ -164,8 +164,9 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
         if(depthJob?.isCompleted!=false && received-depthStarted>=400) {
             depthStarted=received
             val cubePoses=cubes?.poses.orEmpty();val cubeMarkers=cubes?.identifiedMarkers.orEmpty()
+            val metric=obstacles.depthAnchors
             depthJob=scope.launch {
-                val found=depth?.scan(bitmap,at,observer,intrinsics,cubePoses,cubeMarkers)
+                val found=depth?.scan(bitmap,at,observer,intrinsics,cubePoses,cubeMarkers,metric)
                 synchronized(lock) { if(token==generation && !closed) { depthBatch=found;publish() } }
             }
         }
@@ -261,7 +262,9 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                     if(!closed && token==generation) {
                         labels=predictions.take(3).map { it.text }
                         val confident=predictions.filter { it.confidence>=.8f && it.text.lowercase() !in broadSceneLabels }.map { it.text }.toSet()
-                        groundedLabels=confident.intersect(previousLabels).take(3);previousLabels=confident;labelledAt=at
+                        groundedLabels=confident.intersect(previousLabels).filter { label -> objectBatch.any { item ->
+                            at-item.at in -500..1000 && item.label.equals(label,true)
+                        } }.take(3);previousLabels=confident;labelledAt=at
                         val label=predictions.firstOrNull { it.confidence>=.8f && it.text.lowercase() in setOf("cat","dog") }
                         val current=label?.let { PetObservation(if(it.text.equals("cat",true)) PetKind.CAT else PetKind.DOG,it.confidence,at) }
                         val before=petCandidate

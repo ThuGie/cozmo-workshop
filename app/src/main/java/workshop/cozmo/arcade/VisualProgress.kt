@@ -32,7 +32,7 @@ internal class VisualProgress {
         val change=frame.indices.map { abs(frame[it]-before[it]-illumination) }.average()
         val mean=before.average()
         val texture=sqrt(before.map { (it-mean)*(it-mean) }.average())
-        evidence=if(texture>10 && change<2.0) evidence+1 else 0
+        evidence=if(texture>10 && change<2.0 || texture<=10 && change<.5 && current.headAngle>-.2f) evidence+1 else 0
         if(evidence>=2) disagreementAt=at
         pixels=frame;pose=current
     }

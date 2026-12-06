@@ -112,14 +112,30 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
             describeActivity(if(attempt==1) "Aligning with the cube" else "Trying the pickup from a fresh alignment")
             check(liftTo(32f)) { "Lift could not lower" }
             approachCube(id,75.0)
-            driveDistance(20f,1600)
-            val atLift=cubeAfter(id,SystemClock.elapsedRealtime()) ?: error("Cube not visible at the lift")
+            // Record the floor reference before the near marker can disappear under the camera.
+            val atLift=cubeAfter(id,SystemClock.elapsedRealtime()) ?: error("Cube lost before fork insertion")
+            val floorHeight=atLift.robotPoint(center=true)?.height ?: error("Cube height unavailable")
+            check(floorHeight in 8.0..38.0) { "Cube is outside floor pickup height" }
+            val face=atLift.robotPoint() ?: error("Cube face position unavailable")
+            check(abs(face.right)<8 && face.forward in 48.0..86.0) { "Cube is outside the fork approach" }
+            val insertion=(face.forward-53.0).coerceIn(0.0,30.0).toFloat()
+            if(insertion>2f) driveDistance(insertion,1600)
             vocal(VoiceIntent.EFFORT,Mood.CURIOUS)
-            check(liftTo(60f)) { "Lift did not rise" }
+            check(liftTo(76f)) { "Lift did not rise" }
             check(headTo(.22f)) { "Couldn't look at the raised cube" }
-            val after=cubeAfter(id,SystemClock.elapsedRealtime())
-            if(after!=null && after.robotPoint(center=true)?.let { raised -> atLift.robotPoint(center=true)?.let { raised.height-it.height>8 } }==true) {
+            var observedAt=SystemClock.elapsedRealtime()
+            var raisedFrames=0
+            if(waitUntil(1600) {
+                val observation=freshCube(id)
+                if(observation!=null && observation.at>observedAt) {
+                    observedAt=observation.at
+                    val raised=observation.robotPoint(center=true)
+                    raisedFrames=if(raised!=null && raised.height>floorHeight+15 && abs(raised.right)<30 && raised.forward in 30.0..115.0) raisedFrames+1 else 0
+                }
+                raisedFrames>=2
+            }) {
                 confirmGrasp(id,atLift)
+                vocal(VoiceIntent.PRIDE,Mood.HAPPY)
                 return
             }
             robot.stop()

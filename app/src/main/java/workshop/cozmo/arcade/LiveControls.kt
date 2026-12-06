@@ -65,7 +65,7 @@ internal fun CameraPanel(robot: LiveRobot) {
         Text(robot.cameraDecoderStatus,style=MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick=robot::retryCamera) { Text("Restart camera") }
     }
-    if (robot.groundedSceneLabels.isNotEmpty()) Text("Scene: " + robot.groundedSceneLabels.joinToString())
+    if (robot.groundedSceneLabels.isNotEmpty()) Text("Recognized objects: " + robot.groundedSceneLabels.joinToString())
     val observed = robot.detection
     if (observed.fresh) {
         Text("${if(observed.facesFresh) observed.faces.toString() else "Waiting for"} faces · " + if (observed.markers.isEmpty()) "No course markers"

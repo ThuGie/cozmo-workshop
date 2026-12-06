@@ -84,3 +84,11 @@ Original ARM64 `BehaviorReactToCliff::TransitionToBackingUp` at 0xc4c1cc constru
 Workshop's independent reverse-only recovery is smaller: up to 40 mm / 1.4 seconds at 60 mm/s, only after at least 45 mm of recent straight, positively measured forward travel. It requires fresh telemetry, upright pose, no pickup/fall/charger state, bounded yaw and measured reverse progress. Firmware stop-on-cliff remains enabled. If firmware refuses reverse or clearance is not positively measured (25 mm plus three clear sensor states), the session remains stopped. This path has not been physically accepted on an edge. No floor/table-edge trial was fabricated.
 
 Recovery first revokes the old action epoch and all pending motion. A confirmed recovery selects a new activity; it never restarts the cancelled route. Cliff positions are retained in the current localization map and cleared on localization invalidation. Pickup, falling, Stop, stale telemetry and connection loss still cancel recovery. This user-requested bounded recovery supersedes the earlier requirement for manual resumption after every cliff signal; other safety pauses retain explicit resumption.
+
+## 0.3.23 Freeplay and pickup
+
+Stock 3.6.6 ARM64 MoveLiftToHeightAction::GetPresetHeight at 0xdc641c reads four enum/float pairs from 0x5e3ed8. They are (0,32), (1,76), (2,92), (3,-1). These are action presets. They do not establish the contact geometry or engagement distance on a physical robot.
+
+Workshop now measures cube floor height before fork insertion, permits a temporarily occluded marker during insertion and requires two fresh elevated observations of the same cube after lifting. The target of 53 mm to the marker face and maximum 30 mm insertion are Workshop tuning. Real pickup success and minimum fork clearance remain unverified.
+
+Exploration yields to playable cube tricks with eligible geometry and cooldowns. Color stays selected during travel by default. Camera-motion landmarks can scale relative depth when geometry and residual checks pass. Visual stall recovery uses a bounded reverse followed by a turn. After pickup, Freeplay waits for fresh navigation and stable upright placement before starting a new activity. Physical wall recovery, hand detection during travel, pickup and sustained Freeplay still require hardware observation on this release.

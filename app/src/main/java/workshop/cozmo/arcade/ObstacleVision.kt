@@ -23,12 +23,13 @@ internal class ObstacleVision: AutoCloseable {
     }
     @Volatile var available=false;private set
     @Volatile var ground: List<GroundRegion> = emptyList();private set
+    @Volatile var depthAnchors: List<DepthScaleAnchor> = emptyList();private set
     private var anchor: Mat?=null
     private var anchorPose: CameraRobotPose?=null
     private var anchorAt=0L
     @Volatile private var resetPending=true
     fun invalidate() { resetPending=true }
-    private fun reset() { anchor?.release();anchor=null;anchorPose=null;anchorAt=0;available=false;ground=emptyList() }
+    private fun reset() { anchor?.release();anchor=null;anchorPose=null;anchorAt=0;available=false;ground=emptyList();depthAnchors=emptyList() }
     private fun replace(gray: Mat,pose: CameraRobotPose,at: Long) {
         anchor?.release();anchor=gray.clone();anchorPose=pose;anchorAt=at
     }
@@ -104,6 +105,7 @@ internal class ObstacleVision: AutoCloseable {
                 val raysB=rays(target,c,pose)
                 val samples=mutableListOf<Pair<V,Double>>()
                 val groundSamples=mutableListOf<V>()
+                val scaleSamples=mutableListOf<DepthScaleAnchor>()
                 for(i in a.indices) {
                     if(i>=b.size || i>=returned.size || i>=ok.size || i>=reverseOk.size || i>=errors.size || ok[i].toInt()==0 || reverseOk[i].toInt()==0 || errors[i]>15) continue
                     if(hypot(a[i].x-returned[i].x,a[i].y-returned[i].y)>1.0) continue
@@ -135,10 +137,13 @@ internal class ObstacleVision: AutoCloseable {
                     // parallax. Do not turn uncertain floor into raised obstacles.
                     val depthError=ta*.75/c.fx/sqrt(denominator)
                     val heightError=depthError*abs(u.z)+ta*.75/c.fy+gap/2
+                    if(gap<3 && depthError<30 && heightError<12)
+                        scaleSamples+=DepthScaleAnchor(point.x,point.y,point.z,at)
                     if(point.z in -7.0..10.0 && gap<3 && heightError<10) groundSamples+=point
                     if(point.z !in 16.0..220.0 || point.z-heightError<16 || depthError>35) continue
                     samples+=point to (1-gap/8).coerceIn(0.0,1.0)
                 }
+                depthAnchors=scaleSamples.take(80)
                 val obstacles=samples.groupBy { floor(it.first.x/25).toInt() to floor(it.first.y/25).toInt() }.values.mapNotNull { group ->
                     if(group.size<3) return@mapNotNull null
                     val confidence=group.map { it.second }.average()

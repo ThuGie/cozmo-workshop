@@ -27,6 +27,8 @@ internal class BehaviorPolicy {
     private val deferredUntil = mutableMapOf<Behavior, Long>()
     fun reconsider(behavior: Behavior) { last.remove(behavior) }
     fun defer(behavior: Behavior, until: Long) { deferredUntil[behavior]=until }
+    fun available(behavior: Behavior,now: Long)=now>=(deferredUntil[behavior] ?: 0L) &&
+        (last[behavior]?.let { now-it>=behavior.cooldown } ?: true)
     var explanation="Waiting for a session";private set
     private var lastTap = 0L
     private var previous: Behavior? = null
@@ -61,8 +63,7 @@ internal class BehaviorPolicy {
             if(moving && needs.energy>3 && needs.tune>3) candidates += Behavior.EXPLORE to if(needs.energy<25 || needs.tune<15) 25 else 30
             candidates += Behavior.LOOK to 20
         }
-        val available=candidates.filter { (b,_) -> world.now>=(deferredUntil[b] ?: 0L) &&
-            (last[b]?.let { world.now-it>=b.cooldown } ?: true) }
+        val available=candidates.filter { (b,_) -> available(b,world.now) }
         val ranked=available.map { (b,score) -> b to (score-if(b==previous) 15 else 0) }.sortedByDescending { it.second }
         val selected=ranked.firstOrNull()?.first
         val limits=buildList {

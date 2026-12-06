@@ -30,7 +30,7 @@ internal fun WorkshopSettings(session: RobotSession,muted: Boolean,onMute: (Bool
         Text(session.personalityStatus,style=MaterialTheme.typography.bodyMedium)
         OutlinedButton(onClick=onPersonality) { Text(if(session.companion.installed) "Chat & model settings" else "Set up personality") }
         HorizontalDivider()
-        SettingsToggle("Sharper camera","Monochrome gives more real horizontal detail; turn off for color.",session.robot.sharpCamera,session.robot::useSharpCamera)
+        SettingsToggle("Monochrome inspection","Color is recommended for hands, faces and objects. Monochrome gives more horizontal marker detail.",session.robot.sharpCamera,session.robot::useSharpCamera)
         Text("Connection & home",style=MaterialTheme.typography.titleLarge)
         Text(session.home.status)
         Text(session.robot.chargerVisionStatus,style=MaterialTheme.typography.bodySmall)

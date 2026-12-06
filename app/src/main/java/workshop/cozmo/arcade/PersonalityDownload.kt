@@ -65,7 +65,7 @@ internal class PersonalityDownload(context: Context,private val local: LocalComp
                             if(allowMobile) DownloadManager.Request.NETWORK_MOBILE else 0)
                         .setDestinationUri(Uri.fromFile(file))
                     val download=manager.enqueue(request)
-                    if(!prefs.edit().putLong("id",download).commit()) {
+                    if(!prefs.edit().putLong("id",download).putBoolean("allow-mobile",allowMobile).commit()) {
                         manager.remove(download)
                         error("Could not save download progress. Retry setup.")
                     }
@@ -124,7 +124,14 @@ internal class PersonalityDownload(context: Context,private val local: LocalComp
                     else -> {
                         val running=transfer.status==DownloadManager.STATUS_RUNNING
                         state=PersonalityDownloadState(if(running) DownloadPhase.DOWNLOADING else DownloadPhase.WAITING,
-                            if(running) "Downloading personality model…" else "Waiting for internet. Cozmo’s Wi-Fi has no internet.",
+                            when {
+                                running->"Downloading personality model…"
+                                transfer.status==DownloadManager.STATUS_PENDING->"Android has queued the download…"
+                                transfer.reason==DownloadManager.PAUSED_QUEUED_FOR_WIFI->"Android is waiting for Wi-Fi for this large download."
+                                transfer.reason==DownloadManager.PAUSED_WAITING_TO_RETRY->"Connection interrupted. Android will resume the download automatically."
+                                !prefs.getBoolean("allow-mobile",false)->"Wi-Fi-only download: connect to internet Wi-Fi. Mobile data is not enabled for this request."
+                                else->"Waiting for an internet connection…"
+                            },
                             transfer.bytes.coerceAtLeast(0),transfer.total.takeIf { it>0 } ?: SIZE)
                     }
                 }

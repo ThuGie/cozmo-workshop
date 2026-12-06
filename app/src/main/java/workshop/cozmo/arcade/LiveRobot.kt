@@ -73,11 +73,9 @@ internal class LiveRobot(
             android.os.Build.HARDWARE in setOf("ranchu","goldfish")
     } == true
     private val soundSettings=context?.getSharedPreferences("workshop",0)
-    private val cameraPreference=soundSettings?.getBoolean("sharp-camera",true) ?: true
-    @Volatile private var detailedVision=false
-    private val monochrome get()=(sharpCamera || detailedVision) && !colorOverride
-    fun preferDetailedVision(enabled: Boolean) {
-        detailedVision=enabled
+    private val cameraPreference=soundSettings?.getBoolean("sharp-camera",false) ?: false
+    private val monochrome get()=sharpCamera && !colorOverride
+    fun preferDetailedVision(@Suppress("UNUSED_PARAMETER") enabled: Boolean) {
         if(connected) offer(0x66,byteArrayOf(if(monochrome) 0 else 1))
     }
     var sharpCamera by mutableStateOf(cameraPreference); private set
@@ -314,6 +312,12 @@ internal class LiveRobot(
     internal fun retreatFromCliff(): Boolean {
         val state=telemetry ?: return false
         if(!controlEnabled || !telemetryFresh || !state.cliff || state.onCharger || state.pickedUp || state.falling || kotlin.math.abs(state.pitch)>.2f) return false
+        drive.set(Drive(-1f,0f,now()+1400,speed=60f,acceleration=150f,retreatOrigin=state))
+        return true
+    }
+    internal fun backAwayFromObstacle(): Boolean {
+        val state=telemetry ?: return false
+        if(!controlEnabled || !telemetryFresh || state.blocked || kotlin.math.abs(state.pitch)>.2f) return false
         drive.set(Drive(-1f,0f,now()+1400,speed=60f,acceleration=150f,retreatOrigin=state))
         return true
     }
@@ -820,7 +824,7 @@ internal class LiveRobot(
                 val withinRetreat=retreat!=null && state!=null && request!=null && request.until>time && request.forward<0 && request.turn==0f &&
                     !state.onCharger && !state.pickedUp && !state.falling && kotlin.math.abs(state.pitch)<.2f && kotlin.math.abs(retreatYaw)<.15 &&
                     kotlin.math.hypot(state.x-retreat.x,state.y-retreat.y)<40f
-                val blockedFlags = if (withinDeparture || withinRetreat) 0x28 else 0x4028
+                val blockedFlags = if (withinDeparture || withinRetreat && retreat?.cliff==true) 0x28 else 0x4028
                 val validState = lastState > 0 && time-lastState < 300 && state != null && state.flags and blockedFlags == 0
                 motorReady = controlEnabled && validState
                 val shouldDrive = controlEnabled && validState && request != null && request.until > time &&

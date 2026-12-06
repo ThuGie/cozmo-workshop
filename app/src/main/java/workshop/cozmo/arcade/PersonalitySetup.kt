@@ -18,7 +18,7 @@ internal fun PersonalitySetup(local: LocalCompanion,enabled: Boolean,onImport: (
     val download=local.download
     val state=download.state
     var mobile by remember { mutableStateOf(false) }
-    fun amount(bytes: Long)=String.format(Locale.getDefault(),"%.2f GB",bytes/1_000_000_000.0)
+    fun amount(bytes: Long)=if(bytes<1_000_000_000L) String.format(Locale.getDefault(),"%.1f MB",bytes/1_000_000.0) else String.format(Locale.getDefault(),"%.2f GB",bytes/1_000_000_000.0)
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
         Text("Set up his personality",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
         Text("Download the model once. Cozmo can then make his own playful comments without internet.")
@@ -32,7 +32,7 @@ internal fun PersonalitySetup(local: LocalCompanion,enabled: Boolean,onImport: (
             DownloadPhase.DOWNLOADING,DownloadPhase.WAITING -> {
                 val fraction=(state.bytes.toFloat()/state.total.coerceAtLeast(1)).coerceIn(0f,1f)
                 LinearProgressIndicator(progress={ fraction },modifier=Modifier.fillMaxWidth())
-                Text("${(fraction*100).toInt()}% · ${amount(state.bytes)} / ${amount(state.total)}",style=MaterialTheme.typography.bodySmall)
+                Text("${String.format(Locale.getDefault(), "%.1f", fraction*100)}% · ${amount(state.bytes)} / ${amount(state.total)}",style=MaterialTheme.typography.bodySmall)
             }
             DownloadPhase.VERIFYING,DownloadPhase.CANCELLING -> LinearProgressIndicator(Modifier.fillMaxWidth())
             else -> Unit

@@ -1,0 +1,578 @@
+{
+  "MemoryMatchGameChallenge_Config": {
+    "_SkillConfig": {
+      "_EvaluateLevelChangeEvent": [
+        {
+          "_EnumValueAsString": "OnMemoryMatchVsComplete",
+          "_EnumValue": 17
+        }
+      ],
+      "_ChallengePointEvent": [
+        {
+          "_EnumValueAsString": "OnMemoryMatchVsComplete",
+          "_EnumValue": 17
+        }
+      ],
+      "_ResetPointsEvent": [],
+      "_UsePointThreshold": 1,
+      "_ComparedPointThreshold": 3,
+      "_Levels": [
+        {
+          "SkillsArray": [
+            {
+              "name": "skillCurveIndex",
+              "val": 0.0
+            }
+          ],
+          "UpperBoundThreshold": 0.699999988079071,
+          "LowerBoundThreshold": 0.30000001192092896
+        },
+        {
+          "SkillsArray": [
+            {
+              "name": "skillCurveIndex",
+              "val": 1.0
+            }
+          ],
+          "UpperBoundThreshold": 0.699999988079071,
+          "LowerBoundThreshold": 0.30000001192092896
+        },
+        {
+          "SkillsArray": [
+            {
+              "name": "skillCurveIndex",
+              "val": 2.0
+            }
+          ],
+          "UpperBoundThreshold": 0.699999988079071,
+          "LowerBoundThreshold": 0.30000001192092896
+        },
+        {
+          "SkillsArray": [
+            {
+              "name": "skillCurveIndex",
+              "val": 3.0
+            }
+          ],
+          "UpperBoundThreshold": 0.699999988079071,
+          "LowerBoundThreshold": 0.30000001192092896
+        }
+      ]
+    },
+    "MinSequenceLength": 2,
+    "MaxSequenceLength": 30,
+    "TimeWaitFirstBeat": 1.0,
+    "MinDistBetweenCubesMM": 50.0,
+    "RotateSecScan": 2.0,
+    "ScanTimeoutSec": 30.0,
+    "CountDownTimeSec": 2.25,
+    "HoldLightsAfterCountDownTimeSec": 1.0,
+    "IdleTimeoutSec": 60.0,
+    "MaxLivesCozmo": 3,
+    "MaxLivesHuman": 3,
+    "MinRoundBeforeLongReact": 3,
+    "TapBufferRobotTimeMS": 200.0,
+    "TimeBetweenBeat_Sec": {
+      "m_Curve": [
+        {
+          "time": 0.0,
+          "value": 0.6000000238418579,
+          "inSlope": -0.015000003390014172,
+          "outSlope": -0.015000003390014172,
+          "weightedMode": 0,
+          "inWeight": 0.3333333432674408,
+          "outWeight": 0.3333333432674408
+        },
+        {
+          "time": 10.0,
+          "value": 0.44999998807907104,
+          "inSlope": -0.015000003390014172,
+          "outSlope": -0.015000003390014172,
+          "weightedMode": 0,
+          "inWeight": 0.3333333432674408,
+          "outWeight": 0.3333333432674408
+        }
+      ],
+      "m_PreInfinity": 2,
+      "m_PostInfinity": 2,
+      "m_RotationOrder": 0
+    },
+    "CozmoGuessCubeCorrectPercentagePerSkill": [
+      {
+        "m_Curve": [
+          {
+            "time": -0.0479925163090229,
+            "value": 0.990719199180603,
+            "inSlope": 0.00891406275331974,
+            "outSlope": 0.00891406275331974,
+            "weightedMode": 0,
+            "inWeight": 0.3333333432674408,
+            "outWeight": 0.3333333432674408
+          },
+          {
+            "time": 4.004791736602783,
+            "value": 0.5944957733154297,
+            "inSlope": -0.3127056956291199,
+            "outSlope": -0.3127056956291199,
+            "weightedMode": 0,
+            "inWeight": 0.3333333432674408,
+            "outWeight": 0.3333333432674408
+          }
+        ],
+        "m_PreInfinity": 2,
+        "m_PostInfinity": 2,
+        "m_RotationOrder": 0
+      },
+      {
+        "m_Curve": [
+          {
+            "time": -0.0479925163090229,
+            "value": 0.990719199180603,
+            "inSlope": -0.010381368920207024,
+            "outSlope": -0.010381368920207024,
+            "weightedMode": 0,
+            "inWeight": 0.3333333432674408,
+            "outWeight": 0.3333333432674408
+          },
+          {
+            "time": 6.520695209503174,
+            "value": 0.6480208039283752,
+            "inSlope": -0.19553326070308685,
+            "outSlope": -0.19553326070308685,
+            "weightedMode": 0,
+            "inWeight": 0.3333333432674408,
+            "outWeight": 0.3333333432674408
+          }
+        ],
+        "m_PreInfinity": 2,
+        "m_PostInfinity": 2,
+        "m_RotationOrder": 0
+      },
+      {
+        "m_Curve": [
+          {
+            "time": -0.029117798432707787,
+            "value": 0.990719199180603,
+            "inSlope": -0.011219105683267117,
+            "outSlope": -0.011219105683267117,
+            "weightedMode": 0,
+            "inWeight": 0.3333333432674408,
+            "outWeight": 0.3333333432674408
+          },
+          {
+            "time": 8.006875991821289,
+            "value": 0.6002792119979858,
+            "inSlope": -0.17427416145801544,
+            "outSlope": -0.17427416145801544,
+            "weightedMode": 0,
+            "inWeight": 0.3333333432674408,
+            "outWeight": 0.3333333432674408
+          }
+        ],
+        "m_PreInfinity": 2,
+        "m_PostInfinity": 2,
+        "m_RotationOrder": 0
+      },
+      {
+        "m_Curve": [
+          {
+            "time": -0.029117798432707787,
+            "value": 0.990719199180603,
+            "inSlope": 0.003270766930654645,
+            "outSlope": 0.003270766930654645,
+            "weightedMode": 0,
+            "inWeight": 0.3333333432674408,
+            "outWeight": 0.3333333432674408
+          },
+          {
+            "time": 12.017581939697266,
+            "value": 0.6480448842048645,
+            "inSlope": -0.06347157061100006,
+            "outSlope": -0.06347157061100006,
+            "weightedMode": 0,
+            "inWeight": 0.3333333432674408,
+            "outWeight": 0.3333333432674408
+          }
+        ],
+        "m_PreInfinity": 2,
+        "m_PostInfinity": 2,
+        "m_RotationOrder": 0
+      }
+    ]
+  },
+  "CubePounceGame_Config": {
+    "_SkillConfig": {
+      "_EvaluateLevelChangeEvent": [],
+      "_ChallengePointEvent": [],
+      "_ResetPointsEvent": [],
+      "_UsePointThreshold": 0,
+      "_ComparedPointThreshold": 0,
+      "_Levels": []
+    },
+    "MinAttemptDelay_s": 0.5,
+    "MaxAttemptDelay_s": 1.5,
+    "Rounds": 1,
+    "MaxScorePerRound": 5,
+    "BasePounceChance": 0.33000001311302185,
+    "PounceChanceIncrement": 0.15000000596046448,
+    "CubeDistanceBetween_mm": 55.0,
+    "CubeDistanceTooClose_mm": 35.0,
+    "CubeDistanceGreyZone_mm": 200.0,
+    "PouncePitchDiffSuccess_deg": 5.0,
+    "CubeLightFlashInterval_s": 0.10000000149011612,
+    "CubeVisibleBufferTime_s": 1.100000023841858,
+    "FakeoutCubeMoveTime_s": 1.100000023841858,
+    "CubeFacingAngleTolerance_deg": 8.0,
+    "TurnSpeed_rps": 10.0,
+    "TurnAcceleration_rps2": 100.0,
+    "FakeoutMovePenaltyEnabled": 0,
+    "CreepDistanceMin_mm": 5.0,
+    "CreepDistanceMax_mm": 30.0,
+    "CubeMovedThresholdDistance_mm": 10.0,
+    "CreepMinUnmovedTime_s": 4.5,
+    "CreepDelayMinTime_s": 1.0,
+    "CreepDelayMaxTime_s": 3.5
+  },
+  "SpeedTapGameChallenge_Config": {
+    "_SkillConfig": {
+      "_EvaluateLevelChangeEvent": [
+        {
+          "_EnumValueAsString": "OnChallengeRoundEnd",
+          "_EnumValue": 2
+        }
+      ],
+      "_ChallengePointEvent": [
+        {
+          "_EnumValueAsString": "OnChallengePointScored",
+          "_EnumValue": 1
+        }
+      ],
+      "_ResetPointsEvent": [
+        {
+          "_EnumValueAsString": "OnChallengeStarted",
+          "_EnumValue": 0
+        }
+      ],
+      "_UsePointThreshold": 0,
+      "_ComparedPointThreshold": 0,
+      "_Levels": [
+        {
+          "SkillsArray": [
+            {
+              "name": "TapDelayMin",
+              "val": 0.4000000059604645
+            },
+            {
+              "name": "TapDelayMax",
+              "val": 0.699999988079071
+            },
+            {
+              "name": "WrongTapChance",
+              "val": 0.30000001192092896
+            }
+          ],
+          "UpperBoundThreshold": 0.6000000238418579,
+          "LowerBoundThreshold": 0.4000000059604645
+        },
+        {
+          "SkillsArray": [
+            {
+              "name": "TapDelayMin",
+              "val": 0.20000000298023224
+            },
+            {
+              "name": "TapDelayMax",
+              "val": 0.6000000238418579
+            },
+            {
+              "name": "WrongTapChance",
+              "val": 0.10000000149011612
+            }
+          ],
+          "UpperBoundThreshold": 0.6000000238418579,
+          "LowerBoundThreshold": 0.4000000059604645
+        },
+        {
+          "SkillsArray": [
+            {
+              "name": "TapDelayMin",
+              "val": 0.15000000596046448
+            },
+            {
+              "name": "TapDelayMax",
+              "val": 0.5
+            },
+            {
+              "name": "WrongTapChance",
+              "val": 0.07500000298023224
+            }
+          ],
+          "UpperBoundThreshold": 0.6000000238418579,
+          "LowerBoundThreshold": 0.4000000059604645
+        },
+        {
+          "SkillsArray": [
+            {
+              "name": "TapDelayMin",
+              "val": 0.05000000074505806
+            },
+            {
+              "name": "TapDelayMax",
+              "val": 0.4000000059604645
+            },
+            {
+              "name": "WrongTapChance",
+              "val": 0.03999999910593033
+            }
+          ],
+          "UpperBoundThreshold": 0.6000000238418579,
+          "LowerBoundThreshold": 0.4000000059604645
+        },
+        {
+          "SkillsArray": [
+            {
+              "name": "TapDelayMin",
+              "val": 0.0
+            },
+            {
+              "name": "TapDelayMax",
+              "val": 0.20000000298023224
+            },
+            {
+              "name": "WrongTapChance",
+              "val": 0.0
+            }
+          ],
+          "UpperBoundThreshold": 0.6000000238418579,
+          "LowerBoundThreshold": 0.4000000059604645
+        }
+      ]
+    },
+    "TapResolutionDelay": 0.10000000149011612,
+    "Rounds": 3,
+    "MaxScorePerRound": 5,
+    "MinIdleInterval_percent": 0.0,
+    "MaxIdleInterval_percent": 0.30000001192092896,
+    "BaseMatchChance": 0.4000000059604645,
+    "MatchChanceIncrease": 0.10000000149011612,
+    "CozmoFakeoutChance": 0.20000000298023224,
+    "MPTimeBetweenRoundsSec": 5.0,
+    "MPTimeSetupHoldSec": 5.0,
+    "DifficultySettings": [
+      {
+        "DifficultyID": 0,
+        "Colors": [
+          {
+            "r": 1.0,
+            "g": 1.0,
+            "b": 0.0,
+            "a": 1.0
+          },
+          {
+            "r": 0.0,
+            "g": 1.0,
+            "b": 0.0,
+            "a": 1.0
+          },
+          {
+            "r": 0.0,
+            "g": 0.0,
+            "b": 1.0,
+            "a": 1.0
+          },
+          {
+            "r": 1.0,
+            "g": 0.0,
+            "b": 1.0,
+            "a": 1.0
+          }
+        ],
+        "SpeedTapRoundSettings": [
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344697
+            },
+            "SecondsBetweenHands": 1.600000023841858,
+            "SecondsHandDisplayed": 1.600000023841858
+          },
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344700
+            },
+            "SecondsBetweenHands": 1.600000023841858,
+            "SecondsHandDisplayed": 1.600000023841858
+          },
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344699
+            },
+            "SecondsBetweenHands": 1.600000023841858,
+            "SecondsHandDisplayed": 1.600000023841858
+          }
+        ]
+      },
+      {
+        "DifficultyID": 1,
+        "Colors": [
+          {
+            "r": 1.0,
+            "g": 1.0,
+            "b": 0.0,
+            "a": 1.0
+          },
+          {
+            "r": 0.0,
+            "g": 1.0,
+            "b": 0.0,
+            "a": 1.0
+          },
+          {
+            "r": 0.0,
+            "g": 0.0,
+            "b": 1.0,
+            "a": 1.0
+          },
+          {
+            "r": 1.0,
+            "g": 0.0,
+            "b": 1.0,
+            "a": 1.0
+          }
+        ],
+        "SpeedTapRoundSettings": [
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344697
+            },
+            "SecondsBetweenHands": 1.600000023841858,
+            "SecondsHandDisplayed": 1.600000023841858
+          },
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344700
+            },
+            "SecondsBetweenHands": 1.600000023841858,
+            "SecondsHandDisplayed": 1.600000023841858
+          },
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344699
+            },
+            "SecondsBetweenHands": 1.399999976158142,
+            "SecondsHandDisplayed": 1.399999976158142
+          }
+        ]
+      },
+      {
+        "DifficultyID": 2,
+        "Colors": [
+          {
+            "r": 1.0,
+            "g": 1.0,
+            "b": 0.0,
+            "a": 1.0
+          },
+          {
+            "r": 0.0,
+            "g": 1.0,
+            "b": 0.0,
+            "a": 1.0
+          },
+          {
+            "r": 0.0,
+            "g": 0.0,
+            "b": 1.0,
+            "a": 1.0
+          },
+          {
+            "r": 1.0,
+            "g": 0.0,
+            "b": 1.0,
+            "a": 1.0
+          }
+        ],
+        "SpeedTapRoundSettings": [
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344697
+            },
+            "SecondsBetweenHands": 1.5,
+            "SecondsHandDisplayed": 1.5
+          },
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344700
+            },
+            "SecondsBetweenHands": 1.399999976158142,
+            "SecondsHandDisplayed": 1.399999976158142
+          },
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344699
+            },
+            "SecondsBetweenHands": 1.2000000476837158,
+            "SecondsHandDisplayed": 1.2000000476837158
+          }
+        ]
+      },
+      {
+        "DifficultyID": 3,
+        "Colors": [
+          {
+            "r": 1.0,
+            "g": 1.0,
+            "b": 0.0,
+            "a": 1.0
+          },
+          {
+            "r": 0.0,
+            "g": 1.0,
+            "b": 0.0,
+            "a": 1.0
+          },
+          {
+            "r": 0.0,
+            "g": 0.0,
+            "b": 0.9411764740943909,
+            "a": 1.0
+          },
+          {
+            "r": 1.0,
+            "g": 0.0,
+            "b": 1.0,
+            "a": 1.0
+          },
+          {
+            "r": 0.0,
+            "g": 1.0,
+            "b": 1.0,
+            "a": 1.0
+          }
+        ],
+        "SpeedTapRoundSettings": [
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344697
+            },
+            "SecondsBetweenHands": 1.100000023841858,
+            "SecondsHandDisplayed": 1.100000023841858
+          },
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344700
+            },
+            "SecondsBetweenHands": 1.0,
+            "SecondsHandDisplayed": 1.0
+          },
+          {
+            "_MidRoundMusic": {
+              "_Music": -340344699
+            },
+            "SecondsBetweenHands": 0.75,
+            "SecondsHandDisplayed": 1.0
+          }
+        ]
+      }
+    ]
+  }
+}

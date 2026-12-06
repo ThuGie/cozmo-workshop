@@ -25,7 +25,7 @@ internal data class Detection(val faces: Int=0,val markers: Set<Int> = emptySet(
     val abruptChange: Boolean=false,val hands: List<HandObservation> = emptyList(),
     val nearbyMotion: MotionObservation?=null,val obstacles: List<VisualObstacle> = emptyList(),
     val navigationReady: Boolean=false,val facesFresh: Boolean=false,val handsFresh: Boolean=false,
-    val ground: List<GroundRegion> = emptyList(),val faceAt: Long=0L,val objects: List<SeenObject> = emptyList()) {
+    val ground: List<GroundRegion> = emptyList(),val faceAt: Long=0L,val objects: List<SeenObject> = emptyList(),val depth: DepthObservation?=null) {
     val fresh get()=measuredAt>0 && SystemClock.elapsedRealtime()-measuredAt in 0..650
 }
 
@@ -49,6 +49,11 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     @Volatile var idsByType: Map<Int,Int> = emptyMap()
     private val motion=MotionMonitor()
     private val markerFlow=MarkerFlow()
+    private val depth=context?.let(::DepthVision)
+    val depthStatus get()=depth?.status ?: "No depth model"
+    private var depthJob: Job?=null
+    private var depthStarted=0L
+    private var depthBatch: DepthObservation?=null
     private val progress=VisualProgress()
     private val lightDetector=LightSpotVision()
     @Volatile var lightTracking=false
@@ -98,7 +103,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
         val now=SystemClock.elapsedRealtime()
         val faceFresh=faceBatch.at>0 && now-faceBatch.at in 0..1000
         val handFresh=hands?.available==true && handAt>0 && now-handAt in 0..650
-        result=fast.copy(objects=objectBatch.filter { now-it.at in 0..1000 },faces=if(faceFresh) faceBatch.count else 0,
+        result=fast.copy(depth=depthBatch?.takeIf { now-it.at in 0..650 },objects=objectBatch.filter { now-it.at in 0..1000 },faces=if(faceFresh) faceBatch.count else 0,
             tracks=if(faceFresh) faceBatch.tracks else emptyList(),familiar=if(faceFresh) faceBatch.names else emptyList(),
             hands=if(handFresh) handBatch else emptyList(),facesFresh=faceFresh,handsFresh=handFresh,faceAt=faceBatch.at,
             markers=if(now-courseAt in 0..1000) courseMarkers else emptySet(),
@@ -131,7 +136,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                     if(cubeResult.isFailure) cubes?.invalidate()
                     if(SystemClock.elapsedRealtime()-markerTraceAt>2000) {
                         markerTraceAt=SystemClock.elapsedRealtime()
-                        android.util.Log.i("CozmoVision","${cubes?.status}; camera pose=${observer!=null}; geometry age=${SystemClock.elapsedRealtime()-at} ms")
+                        android.util.Log.i("CozmoVision","${cubes?.status}; camera pose=${observer!=null}; geometry age=${SystemClock.elapsedRealtime()-at} ms; depth=${depthStatus}")
                     }
                     val obstacleResult=runCatching { obstacles.scan(bitmap,intrinsics,observer,at,listOfNotNull(carried?.let { cubes?.identifiedMarkers?.get(it) }?.takeIf { it.at==at })) }
                     panels.mapCatching { charger?.scan(bitmap,intrinsics,observer,at,it) }.onFailure { charger?.clear() }
@@ -154,6 +159,14 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                 } catch(cancelled: CancellationException) { throw cancelled }
                 catch(failure: Exception) { geometryFailure(token,"${failure.javaClass.simpleName}: ${failure.message.orEmpty().take(160)}") }
                 catch(failure: LinkageError) { geometryFailure(token,"${failure.javaClass.simpleName}: ${failure.message.orEmpty().take(160)}") }
+            }
+        }
+        if(depthJob?.isCompleted!=false && received-depthStarted>=400) {
+            depthStarted=received
+            val cubePoses=cubes?.poses.orEmpty();val cubeMarkers=cubes?.identifiedMarkers.orEmpty()
+            depthJob=scope.launch {
+                val found=depth?.scan(bitmap,at,observer,intrinsics,cubePoses,cubeMarkers)
+                synchronized(lock) { if(token==generation && !closed) { depthBatch=found;publish() } }
             }
         }
         if(objectJob?.isCompleted!=false && received-objectStarted>=500) {
@@ -262,8 +275,8 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     }
     fun clear() {
         generation++
-        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel();objectJob?.cancel()
-        markerFlow.invalidate();motion.invalidate();progress.invalidate();obstacles.invalidate();cubes?.invalidate();charger?.clear();people?.clearFrame()
+        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel();objectJob?.cancel();depthJob?.cancel()
+        depth?.invalidate();depthBatch=null;markerFlow.invalidate();motion.invalidate();progress.invalidate();obstacles.invalidate();cubes?.invalidate();charger?.clear();people?.clearFrame()
         synchronized(lock) {
             lightSpot=null
             fast=Detection();faceBatch=Faces();handBatch=emptyList();objectBatch=emptyList();handAt=0;courseMarkers=emptySet();courseTower=emptyList()
@@ -273,7 +286,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     }
     fun close() {
         closed=true;generation++
-        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel();objectJob?.cancel()
+        geometryJob?.cancel();handJob?.cancel();faceJob?.cancel();objectJob?.cancel();depthJob?.cancel()
         fun after(job: Job?,release: ()->Unit) { if(job?.isCompleted==false) job.invokeOnCompletion { release() } else release() }
         after(objectJob) { objects?.close() };after(geometryJob) { obstacles.close();markerFlow.close() };after(handJob) { hands?.close() }
         if(labeler?.isInitialized()==true) labeler.value.close()

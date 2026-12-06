@@ -34,6 +34,8 @@ internal val KidsColors=lightColorScheme(
 internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
     val context=LocalContext.current
     var page by remember { mutableStateOf("Home") }
+    var memoryMode by remember { mutableStateOf(MemoryMode.VERSUS) }
+    var friendQuickTap by remember { mutableStateOf(false) }
     val connecting=session.robot.connecting
     var connectionError by remember { mutableStateOf<String?>(null) }
     fun wakeCozmo() {
@@ -150,8 +152,17 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                             if(problem.isNotBlank()) Text(problem)
                             KidFreeplay(session) { wakeCozmo() }
                             if(session.busy) KidActivity(session)
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text("Quick Tap with a friend",Modifier.weight(1f))
+                                Switch(friendQuickTap,{ friendQuickTap=it })
+                            }
                             OriginalGame.entries.forEach { game ->
-                                val enough=session.robot.cubeIds.size>=game.cubes
+                                if(game==OriginalGame.MEMORY) Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                    FilterChip(selected=memoryMode==MemoryMode.VERSUS,onClick={ memoryMode=MemoryMode.VERSUS },label={ Text("With Cozmo") },modifier=Modifier.weight(1f).heightIn(min=48.dp))
+                                    FilterChip(selected=memoryMode==MemoryMode.SOLO,onClick={ memoryMode=MemoryMode.SOLO },label={ Text("Just me") },modifier=Modifier.weight(1f).heightIn(min=48.dp))
+                                }
+                                val required=if(game==OriginalGame.QUICK_TAP && friendQuickTap) 3 else game.cubes
+                                val enough=session.robot.cubeIds.size>=required
                                 val invited=session.invitation==game.title
                                 KidChoice(game.title,when(game) {
                                     OriginalGame.QUICK_TAP->"Tap the matching lights."
@@ -162,7 +173,7 @@ internal fun KidsWorkshop(session: RobotSession,onAdvanced: ()->Unit) {
                                     OriginalGame.KEEPAWAY->R.drawable.kids_keepaway
                                     OriginalGame.MEMORY->R.drawable.kids_memory
                                 },canPlay && enough && (session.care.sparks>0 || invited),
-                                    if(!enough) "Needs ${game.cubes} ${if(game.cubes==1) "cube" else "cubes"}" else if(session.care.sparks==0 && !invited) "Try Freeplay first" else "Play") { session.startGame(game) }
+                                    if(!enough) "Needs $required ${if(required==1) "cube" else "cubes"}" else if(session.care.sparks==0 && !invited) "Try Freeplay first" else "Play") { session.startGame(game,friendQuickTap && game==OriginalGame.QUICK_TAP,memoryMode) }
                             }
                         }
                         "Snack","Care" -> {

@@ -23,3 +23,7 @@ Kids Freeplay has a named Start/Pause control on Home and Play. Games use distin
 ## Live camera recognition
 
 The kids' Freeplay panel has a 48 dp “See through Cozmo’s eyes” disclosure. Camera overlays use full outlined rectangles with a black contrast underlay and compact black-backed labels: mint for decoded cubes, cyan for corroborated people/faces and objects, amber for hand landmarks, pink for cats/dogs. They follow Image's fit transform, including letterboxing, and expire after 650 ms. Whole-image labels do not imply object bounds. Activity progress displays the actual current step; failures retain their specific reason.
+
+## Original game choices
+
+Quick Tap exposes an optional friend switch. Memory Match exposes two equal-width, minimum 48 dp mode chips: With Cozmo / Just me in Kids, Versus / Solo in Advanced. Friend selection applies only to Quick Tap. Game detail names the current round, scores or remaining lives, and specific failures remain visible. Distinct replacement notes identify Memory Match cubes without relying only on color.

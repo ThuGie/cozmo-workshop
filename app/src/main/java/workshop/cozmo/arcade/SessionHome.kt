@@ -19,6 +19,7 @@ internal fun SessionHome(session: RobotSession,onConnect: () -> Unit={}) {
     var markerWidth by remember { mutableStateOf("30") }
     var setupMessage by remember { mutableStateOf("") }
     var friend by remember { mutableStateOf(false) }
+    var memoryMode by remember { mutableStateOf(MemoryMode.VERSUS) }
     val ready = session.robot.connected && session.robot.telemetry?.blocked == false
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if(section=="Life") CompanionOverview(session,onConnect)
@@ -67,17 +68,21 @@ internal fun SessionHome(session: RobotSession,onConnect: () -> Unit={}) {
             "Songs" -> SongLibrary(session,ready)
             "Play" -> {
                 Text("Set Cozmo on a clear floor with his cubes. Games use physical cube taps and movement.")
-                Row { Text("Play with a friend", Modifier.weight(1f)); Switch(friend, { friend = it }) }
+                Row { Text("Quick Tap with a friend", Modifier.weight(1f)); Switch(friend, { friend = it }) }
+                Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected=memoryMode==MemoryMode.VERSUS,onClick={ memoryMode=MemoryMode.VERSUS },label={ Text("Memory: versus Cozmo") },modifier=Modifier.weight(1f).heightIn(min=48.dp))
+                    FilterChip(selected=memoryMode==MemoryMode.SOLO,onClick={ memoryMode=MemoryMode.SOLO },label={ Text("Memory: solo") },modifier=Modifier.weight(1f).heightIn(min=48.dp))
+                }
                 OriginalGame.entries.forEach { game ->
                     val description=when(game) {
                         OriginalGame.QUICK_TAP -> "Matching colors? Race Cozmo to the tap."
                         OriginalGame.KEEPAWAY -> "Bring the cube close, then dodge his pounce."
                         OriginalGame.MEMORY -> "Watch the lights. Remember the pattern."
                     }
-                    val enough=session.robot.cubeIds.size>=if(friend && game!=OriginalGame.KEEPAWAY) 3 else game.cubes
-                    ActivityRow(game.title,if(enough) description else "Connect ${if(friend && game!=OriginalGame.KEEPAWAY) 3 else game.cubes} cubes to play.",
+                    val enough=session.robot.cubeIds.size>=if(friend && game==OriginalGame.QUICK_TAP) 3 else game.cubes
+                    ActivityRow(game.title,if(enough) description else "Connect ${if(friend && game==OriginalGame.QUICK_TAP) 3 else game.cubes} cubes to play.",
                         ready && !session.busy && enough && (session.care.sparks>0 || session.invitation==game.title),
-                        if(session.invitation==game.title) "Play · free" else "Play · 1 Spark") { session.startGame(game,friend && game!=OriginalGame.KEEPAWAY) }
+                        if(session.invitation==game.title) "Play · free" else "Play · 1 Spark") { session.startGame(game,friend && game==OriginalGame.QUICK_TAP,memoryMode) }
                     val key="original-${game.name.lowercase()}"
                     val played=session.settings.getInt("$key-played",0)
                     if(played>0) Text("$played games · You ${session.settings.getInt("$key-human-wins",0)} wins · Cozmo ${session.settings.getInt("$key-cozmo-wins",0)} wins · ${session.settings.getInt("$key-draws",0)} draws")

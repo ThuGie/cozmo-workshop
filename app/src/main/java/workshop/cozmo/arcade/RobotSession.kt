@@ -17,6 +17,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     val behaviorReason get()=policy.explanation
     fun deferCubeIdentification(delayMs: Long) { policy.defer(Behavior.IDENTIFY,SystemClock.elapsedRealtime()+delayMs) }
     private val cubePlay=CubePlayMemory()
+    internal val originalRules=OriginalGameRules(app)
     val home=ChargerHome(prefs)
     var returnHomeToRest by mutableStateOf(prefs.getBoolean("home-at-rest",true)); private set
     fun enableReturnHomeToRest(enabled: Boolean) {
@@ -68,6 +69,12 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private var lastEye = 0L
     private var eyeGaze=0f
     private var lastOrientation = "upright"
+    private var orientationCandidate="upright"
+    private var orientationSince=0L
+    var imuStatus by mutableStateOf("Waiting for IMU telemetry");private set
+    private var previousImu: Telemetry?=null
+    private var imuAt=0L
+    private var shakeEvidence=0
     private var lastShake = 0L
     private var nextHiccup=0L
     private var hiccupsRemaining=0
@@ -214,7 +221,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 if (state?.pickedUp == true && previousState?.pickedUp != true) {
                     record(ObservationEvent.PickedUp(now))
                     if(hiccupsRemaining>0) { scheduleHiccups(now,true);trace("Hiccups cured by pickup") }
-                    if (autonomous || busy || lease.owner==ControlOwner.MANUAL) { pause("Picked up · resume when placed down"); vocal(VoiceIntent.PICKUP,Mood.SURPRISED) }
+                    if (autonomous || busy || lease.owner==ControlOwner.MANUAL) pause("Picked up · resume when placed down")
+                    if(active && robot.telemetryFresh) vocal(VoiceIntent.PICKUP,Mood.SURPRISED)
                 } else if (state?.pickedUp == false && previousState?.pickedUp == true) {
                     record(ObservationEvent.PlacedDown(now)); vocal(VoiceIntent.PUTDOWN,Mood.HAPPY)
                 }
@@ -226,8 +234,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     care.apply("Fall")
                     if(autonomous || busy || lease.owner==ControlOwner.MANUAL) {
                         pause("Fall detected - place Cozmo safely on the floor and resume")
-                        vocal(VoiceIntent.PAIN,Mood.SURPRISED)
                     }
+                    if(active && robot.telemetryFresh) vocal(VoiceIntent.PAIN,Mood.SURPRISED)
                 }
                 if (robot.delocalizedAt > lastDelocalized) { lastDelocalized = robot.delocalizedAt; record(ObservationEvent.LocalizationLost(now)) }
                 if (robot.pokedAt > lastPoke) {
@@ -253,24 +261,46 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         }
                     }
                 }
-                if (state != null && robot.connected) {
-                    val magnitude = kotlin.math.sqrt(state.accelX*state.accelX + state.accelY*state.accelY + state.accelZ*state.accelZ)
-                    val orientation = when {
-                        magnitude < 0.01f -> "upright"
-                        state.accelZ < -0.65f*magnitude -> "upside down"
-                        kotlin.math.abs(state.accelY) > 0.75f*magnitude -> "on my side"
-                        state.pitch > 0.7f || state.pitch < -0.7f -> "on a slope"
+                if (state != null && robot.connected && robot.telemetryFresh && imuAt!=robot.telemetryAt) {
+                    imuAt=robot.telemetryAt
+                    val magnitude=kotlin.math.sqrt(state.accelX*state.accelX+state.accelY*state.accelY+state.accelZ*state.accelZ)
+                    val orientation=when {
+                        magnitude<.01f -> lastOrientation
+                        state.accelZ<-.65f*magnitude -> "upside down"
+                        kotlin.math.abs(state.accelY)>.75f*magnitude -> "on my side"
+                        state.pitch>1.0f -> "on my back"
+                        state.pitch< -1.0f -> "on my face"
+                        kotlin.math.abs(state.pitch)>.7f -> "on a slope"
                         else -> "upright"
                     }
-                    if (orientation != lastOrientation && orientation != "upright" && (autonomous || busy || lease.owner==ControlOwner.MANUAL)) {
-                        pause("I'm $orientation · place me upright and resume")
-                        cue(Mood.SURPRISED)
+                    if(orientation!=orientationCandidate) { orientationCandidate=orientation;orientationSince=now }
+                    if(orientation!=lastOrientation && now-orientationSince>=180) {
+                        if(orientation!="upright") {
+                            if(autonomous || busy || lease.owner==ControlOwner.MANUAL) pause("I'm $orientation · place me upright and resume")
+                            else { robot.stop();activity="I'm $orientation";detail="Wheel movement remains stopped" }
+                            emotions.event("ReactToUnexpectedMovement")
+                            vocal(when(orientation) { "upside down"->VoiceIntent.FEAR;"on my side"->VoiceIntent.CONFUSED;else->VoiceIntent.SURPRISE },Mood.SURPRISED)
+                            trace("IMU posture: $orientation")
+                        } else if(lastOrientation!="upright" && state.pickedUp) {
+                            vocal(VoiceIntent.SIGH,Mood.CURIOUS,interrupt=false)
+                            trace("IMU returned upright while held; wheels remain disabled")
+                        }
+                        lastOrientation=orientation
                     }
-                    lastOrientation = orientation
-                    val rotation = kotlin.math.sqrt(state.gyroX*state.gyroX + state.gyroY*state.gyroY + state.gyroZ*state.gyroZ)
-                    if (state.pickedUp && rotation > 6 && now-lastShake > 5000) {
-                        lastShake=now; care.apply("DizzySoft"); emotions.event("ReactToUnexpectedMovement"); vocal(VoiceIntent.DIZZY,Mood.SURPRISED)
+                    val before=previousImu
+                    val rotation=kotlin.math.sqrt(state.gyroX*state.gyroX+state.gyroY*state.gyroY+state.gyroZ*state.gyroZ)
+                    val jerk=if(before!=null && magnitude>.01f) kotlin.math.sqrt(
+                        (state.accelX-before.accelX)*(state.accelX-before.accelX)+
+                        (state.accelY-before.accelY)*(state.accelY-before.accelY)+
+                        (state.accelZ-before.accelZ)*(state.accelZ-before.accelZ))/magnitude else 0f
+                    shakeEvidence=if(state.pickedUp && (jerk>.45f || rotation>6)) (shakeEvidence+1).coerceAtMost(6) else (shakeEvidence-1).coerceAtLeast(0)
+                    if(state.pickedUp && !state.falling && shakeEvidence>=3 && now-lastShake>5000) {
+                        lastShake=now;shakeEvidence=0;robot.stop()
+                        care.apply("DizzySoft");emotions.event("ReactToUnexpectedMovement");vocal(VoiceIntent.DIZZY,Mood.SURPRISED)
+                        trace("IMU shake reaction: acceleration and gyro evidence")
                     }
+                    imuStatus="$lastOrientation · pickup=${state.pickedUp} · acceleration=${"%.2f".format(java.util.Locale.US,magnitude)} · gyro=${"%.2f".format(java.util.Locale.US,rotation)} · shake evidence=$shakeEvidence"
+                    previousImu=state
                 }
                 if(state!=null && (state.charging!=previousState?.charging || state.onCharger!=previousState?.onCharger)) robot.restoreBackpack()
                 previousState = state
@@ -531,7 +561,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private fun restingExpression(): Mood = when {
         needs.energy<25 -> Mood.SLEEPY
         emotions.calm<-.45f && emotions.happiness<-.15f -> Mood.ANGRY
-        emotions.happiness<-.35f -> Mood.SAD
+        emotions.happiness<-.35f || emotions.confidence<-.45f -> Mood.SAD
+        emotions.bravery<-.45f -> Mood.SURPRISED
         emotions.excitement>.5f -> Mood.EXCITED
         emotions.happiness>.35f -> Mood.HAPPY
         emotions.calm<-.45f -> Mood.SURPRISED
@@ -626,6 +657,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
             }
             if(behavior==Behavior.MOTION) {
+                emotions.event("MotionReact")
                 robot.detection.takeIf { it.fresh }?.nearbyMotion?.let { seen ->
                     faceAt(Mood.CURIOUS,(seen.x-.5f)*2,1.05f,700)
                     robot.setHead(((.5f-seen.y)*.65f+.15f).coerceIn(-.15f,.6f))
@@ -725,8 +757,15 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         }
                         worldModel.observeObstacles(seen.obstacles,SystemClock.elapsedRealtime())
                         worldModel.observeGround(seen.ground,SystemClock.elapsedRealtime())
+                        if(seen.depth?.nearbyMm!=null) {
+                            worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
+                            trace("AI obstacle estimate blocked this route: ${seen.depth.nearbyMm.toInt()} mm; ${seen.depth.anchors} cube scale anchors")
+                            freeplaySound(VoiceIntent.SURPRISE,Mood.SURPRISED)
+                            break
+                        }
                         if(worldModel.pathBlocked(state,SystemClock.elapsedRealtime())) {
                             worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
+                            emotions.event(if(leg<3) "DrivingActionFailedWithRetry" else "DrivingActionFailedWithAbort")
                             trace("Route blocked: ${worldModel.pathBlockReason}")
                             freeplaySound(if(leg%2==0) VoiceIntent.CONFUSED else VoiceIntent.SIGH)
                             break
@@ -1040,6 +1079,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         cancelActions(ControlOwner.SAFETY)
         autonomous=false;edgeRecovering=true
         worldModel.observeCliff(origin)
+        emotions.event("CliffReact")
         val token=lease.epoch
         activity="Backing away from an edge";detail="Returning along the path I just drove"
         trace("Cliff: cancelled previous motion; bounded reverse recovery requested")

@@ -10,15 +10,16 @@ import kotlin.math.abs
 internal enum class OriginalGame(val title: String, val cubes: Int) {
     QUICK_TAP("Quick Tap", 2), KEEPAWAY("Keepaway", 1), MEMORY("Memory Match", 3)
 }
-internal fun RobotSession.startGame(game: OriginalGame, friend: Boolean = false) {
-    if (robot.cubeIds.size < game.cubes || friend && robot.cubeIds.size < 3) {
+internal enum class MemoryMode { VERSUS, SOLO }
+internal fun RobotSession.startGame(game: OriginalGame, friend: Boolean = false,memoryMode: MemoryMode=MemoryMode.VERSUS) {
+    if (robot.cubeIds.size < game.cubes || friend && game==OriginalGame.QUICK_TAP && robot.cubeIds.size < 3) {
         describeActivity("Connect ${if (friend) 3 else game.cubes} cubes first."); return
     }
     runActivity(game.title, if (invitation == game.title) 0 else 1) {
         when (game) {
             OriginalGame.QUICK_TAP -> quickTap(friend)
             OriginalGame.KEEPAWAY -> keepaway()
-            OriginalGame.MEMORY -> memoryMatch(friend)
+            OriginalGame.MEMORY -> memoryMatch(memoryMode)
         }
     }
 }
@@ -36,77 +37,106 @@ private suspend fun RobotSession.result(humanWon: Boolean) =
 
 /** A round is never credited to Cozmo merely because his lift was commanded. */
 private suspend fun RobotSession.quickTap(friend: Boolean) = coroutineScope {
-    var human = 0; var cozmo = 0; var second = 0
-    var skill = settings.getInt("skill-quicktap", 1).coerceIn(0, 5)
+    val config=originalRules.quick
+    val players=if(friend) setOf(0,1,2) else setOf(0,1)
+    val wins=IntArray(3)
+    val rounds=config.getInt("Rounds");val pointsToWin=config.getInt("MaxScorePerRound")
+    val skill=settings.getInt("skill-quicktap",1).coerceIn(0,4)
+    val levels=config.getJSONObject("_SkillConfig").getJSONArray("_Levels")
+    val values=levels.getJSONObject(skill).getJSONArray("SkillsArray")
+    fun skillValue(name: String)=(0 until values.length()).map { values.getJSONObject(it) }.first { it.getString("name")==name }.getDouble("val")
     val ownCube=robot.cubeIds.first()
     check(headTo(-.15f) && liftTo(55f)) { "Couldn't prepare the lift for Quick Tap" }
     if(freshCube(ownCube)==null) check(searchForCube(ownCube)!=null) { "Couldn't locate Cozmo's tapping cube" }
-    check(liftTo(55f)) { "Couldn't prepare the lift for tapping" }
-    describeActivity("Cozmo is lining up his tapping cube")
-    approachCube(ownCube,55.0)
-    describeActivity("Cozmo uses cube 1. You use cube 2${if (friend) "; your friend uses cube 3" else ""}. Match colors to tap; different colors mean wait.")
+    check(liftTo(55f));approachCube(ownCube,55.0)
     robot.lightCube(0,0xffffff);robot.lightCube(1,0x48ff99)
     if(friend) robot.lightCube(2,0xffcc22)
-    val readyTap=robot.tap?.second ?: 0
-    describeActivity("Cozmo uses the white cube beneath his lift. You use green${if(friend) "; your friend uses yellow" else ""}. Tap green when everyone is ready.")
-    check(waitUntil(30000) { robot.firstTapAfter(readyTap,setOf(1))!=null }) { "Game setup timed out." }
-    repeat(15) {
-        if (human >= 5 || cozmo >= 5 || second >= 5) return@repeat
-        check(liftTo(55f)) { "Lift did not reach ready position. Reposition Cozmo and retry." }
-        vocal(VoiceIntent.ANTICIPATION,Mood.CURIOUS)
-        lightAll(0)
-        val anticipationStart=SystemClock.elapsedRealtimeNanos()
-        delay(Random.nextLong(800, 2000))
-        val early=robot.firstTapAfter(anticipationStart,if(friend) setOf(0,1,2) else setOf(0,1))
-        if(early!=null) {
-            if(early.first==0) human++ else cozmo++
-            result(early.first==0)
-            describeActivity("Too soon! Wait for matching colors. You $human · Cozmo $cozmo${if(friend) " · Friend $second" else ""}")
-            delay(1100)
-            return@repeat
+    val readyTap=robot.tap?.second ?: 0L
+    describeActivity("Tap green when ready. Match the light patterns, but NEVER tap red. Best of $rounds rounds, first to $pointsToWin points each round.")
+    check(waitUntil(60000) { robot.firstTapAfter(readyTap,setOf(1))!=null }) { "Quick Tap setup timed out" }
+    for(round in 0 until rounds) {
+        if(wins.any { it>rounds/2 }) break
+        val scores=IntArray(3)
+        val difficulty=config.getJSONArray("DifficultySettings").getJSONObject(skill.coerceAtMost(3))
+        val pace=difficulty.getJSONArray("SpeedTapRoundSettings").getJSONObject(round)
+        val palette=difficulty.getJSONArray("Colors").let { colors -> (0 until colors.length()).map { i ->
+            val color=colors.getJSONObject(i)
+            ((color.getDouble("r")*255).toInt() shl 16) or ((color.getDouble("g")*255).toInt() shl 8) or (color.getDouble("b")*255).toInt()
+        } }
+        var matchChance=config.getDouble("BaseMatchChance")
+        var lastPoint=SystemClock.elapsedRealtime()
+        describeActivity("Round ${round+1} · You ${wins[1]}, Cozmo ${wins[0]}${if(friend) ", Friend ${wins[2]}" else ""}")
+        while(scores.max()<pointsToWin) {
+            check(SystemClock.elapsedRealtime()-lastPoint<60000) { "Quick Tap paused: no scored cube interaction for a minute" }
+            check(liftTo(55f));lightAll(0)
+            val earlyStart=SystemClock.elapsedRealtimeNanos()
+            val interval=pace.getDouble("SecondsBetweenHands")*1000
+            delay((interval*Random.nextDouble(1-config.getDouble("MaxIdleInterval_percent"),1.0)).toLong())
+            val early=robot.firstTapAfter(earlyStart,players)
+            if(early!=null) {
+                players.filter { it!=early.first }.forEach { scores[it]++ }
+                lastPoint=SystemClock.elapsedRealtime()
+                describeActivity("Too soon! You ${scores[1]} · Cozmo ${scores[0]}${if(friend) " · Friend ${scores[2]}" else ""}")
+                result(early.first==0);continue
+            }
+            val red=Random.nextDouble()<.33
+            val match=!red && Random.nextDouble()<matchChance
+            val count=1 shl round.coerceAtMost(2)
+            val selected=List(count) { palette.random() }
+            val pattern=List(4) { selected[it%count] }
+            val other=pattern.toMutableList().apply { this[0]=palette.first { it!=this[0] } }
+            for(player in players) robot.lightCubePattern(player,if(red) List(4) { 0xff0000 } else if(player==0 || match) pattern else other)
+            val mustTap=match && !red
+            matchChance=if(mustTap) config.getDouble("BaseMatchChance") else (matchChance+config.getDouble("MatchChanceIncrease")).coerceAtMost(1.0)
+            val start=SystemClock.elapsedRealtimeNanos()
+            val wrong=Random.nextDouble()<skillValue("WrongTapChance")
+            val attempt=launch {
+                if(mustTap || wrong) {
+                    delay((Random.nextDouble(skillValue("TapDelayMin"),skillValue("TapDelayMax"))*1000).toLong())
+                    if(mustTap && Random.nextDouble()<config.getDouble("CozmoFakeoutChance")) {
+                        robot.setLift(48f);delay(120)
+                    }
+                    robot.setLift(32f)
+                }
+            }
+            val tapped=waitUntil((pace.getDouble("SecondsHandDisplayed")*1000).toLong()) { robot.firstTapAfter(start,players)!=null }
+            if(tapped) delay((config.getDouble("TapResolutionDelay")*1000).toLong())
+            attempt.cancel();lightAll(0)
+            val tap=robot.firstTapAfter(start,players)
+            if(tap!=null) {
+                if(mustTap) scores[tap.first]++ else players.filter { it!=tap.first }.forEach { scores[it]++ }
+                lastPoint=SystemClock.elapsedRealtime()
+                result(if(mustTap) tap.first!=0 else tap.first==0)
+            }
+            describeActivity("Round ${round+1}: You ${scores[1]} · Cozmo ${scores[0]}${if(friend) " · Friend ${scores[2]}" else ""}")
         }
-        val match = Random.nextInt(4) != 0
-        val color = listOf(0xff5a44, 0x48ff99, 0x5599ff).random()
-        robot.lightCube(0, color); robot.lightCube(1, if (match) color else 0xffcc22)
-        if (friend) robot.lightCube(2, if (match) color else 0xaa44ff)
-        val startTap = SystemClock.elapsedRealtimeNanos()
-        val players=if(friend) setOf(0,1,2) else setOf(0,1)
-        val attempt = launch {
-            if (match) { delay((1150 - skill * 120 + Random.nextInt(200)).toLong()); robot.setLift(32f) }
-        }
-        val gotTap = waitUntil(if (match) 2600 else 1500) { robot.firstTapAfter(startTap,players)!=null }
-        attempt.cancel()
-        lightAll(0)
-        if (gotTap) {
-            val who = robot.firstTapAfter(startTap,players)?.first
-            if (match) {
-                when (who) { 0 -> cozmo++; 1 -> human++; 2 -> if (friend) second++ }
-                result(who != 0)
-            } else { if (who != 0) cozmo++; cue(Mood.SURPRISED) }
-        } else if (match) { cue(Mood.CURIOUS); describeActivity("No tap detected. Reposition Cozmo's cube; this round was not scored.") }
-        describeActivity("You $human · Cozmo $cozmo${if (friend) " · Friend $second" else ""}")
-        delay(1000)
+        val highest=scores.max()
+        players.filter { scores[it]==highest }.forEach { wins[it]++ }
+        describeActivity("Round ${round+1} finished · rounds won: You ${wins[1]} · Cozmo ${wins[0]}${if(friend) " · Friend ${wins[2]}" else ""}")
+        if(round<rounds-1 && wins.none { it>rounds/2 }) delay((config.getDouble("MPTimeBetweenRoundsSec")*1000).toLong())
     }
-    val won = human > cozmo || second > cozmo
-    val decided=maxOf(human,cozmo,second)>=5
-    check(decided) { "No completed Quick Tap round. Reposition Cozmo's cube and retry." }
-    if(decided) {
-        result(won)
-        settings.edit().putInt("skill-quicktap", (skill + if (won) 1 else -1).coerceIn(0, 5)).apply()
-        care.apply(if (won) "QuickTapLose" else "QuickTapWin")
-        recordGameResult(OriginalGame.QUICK_TAP,human,cozmo,second)
-    }
-    describeActivity("${if (won) "You won!" else if (cozmo > human && cozmo > second) "Cozmo won!" else "Session ended."} You $human · Cozmo $cozmo${if (friend) " · Friend $second" else ""}")
+    val won=maxOf(wins[1],wins[2])>wins[0]
+    val tied=players.count { wins[it]==wins.max() }>1
+    if(tied) cue(Mood.CURIOUS) else result(won)
+    if(!tied) settings.edit().putInt("skill-quicktap",(skill+if(won) 1 else -1).coerceIn(0,4)).apply()
+    care.apply(if(won) "QuickTapLose" else "QuickTapWin")
+    recordGameResult(OriginalGame.QUICK_TAP,wins[1],wins[0],wins[2])
+    describeActivity("Match finished · You ${wins[1]} · Cozmo ${wins[0]}${if(friend) " · Friend ${wins[2]}" else ""}")
 }
 private suspend fun RobotSession.keepaway() {
     var human=0;var cozmo=0
+    val config=originalRules.keepaway
+    var pounceChance=config.getDouble("BasePounceChance")
+    var lastScored=SystemClock.elapsedRealtime()
     val cube=robot.cubeIds.first()
     val skill=settings.getInt("skill-keepaway",1).coerceIn(0,5)
     check(headTo(-.12f)) { "Couldn't look toward the playing cube" }
     if(freshCube(cube)==null) check(searchForCube(cube)!=null) { "Couldn't find the playing cube after looking around" }
-    describeActivity("Slide cube 1 into view beneath the raised lift, then pull it away when Cozmo pounces. Keep fingers clear.")
-    repeat(16) {
-        if(human>=5 || cozmo>=5) return@repeat
+    describeActivity("Finding a playing position beside the cube")
+    approachCube(cube,110.0)
+    describeActivity("Bring cube 1 close, then pull it away when Cozmo pounces. Keep fingers clear.")
+    while(human<config.getInt("MaxScorePerRound") && cozmo<config.getInt("MaxScorePerRound")) {
+        check(SystemClock.elapsedRealtime()-lastScored<120000) { "Keepaway paused: no confirmed catch or withdrawal for two minutes" }
         check(liftTo(58f)) { "Lift did not reach ready position" }
         robot.lightCube(0,0x48ff99)
         vocal(VoiceIntent.ANTICIPATION,Mood.CURIOUS,interrupt=false)
@@ -127,11 +157,14 @@ private suspend fun RobotSession.keepaway() {
             samples>=3 && SystemClock.elapsedRealtime()-readyAt>350
         }) { "Cube was not visible within pouncing distance" }
         // Baiting depends on an actual nearby cube, never just a radio movement.
-        if(Random.nextInt(4)==0) {
-            robot.setLift(48f);delay(180);check(liftTo(58f))
-            delay(Random.nextLong(250,650))
+        if(Random.nextDouble()>pounceChance) {
+            robot.setLift(48f);vocal(VoiceIntent.ANTICIPATION,Mood.CURIOUS,interrupt=false)
+            delay(180);check(liftTo(58f));delay((config.getDouble("FakeoutCubeMoveTime_s")*1000).toLong())
+            pounceChance=(pounceChance+config.getDouble("PounceChanceIncrement")).coerceAtMost(1.0)
+            continue
         }
-        val anticipationEnd=SystemClock.elapsedRealtime()+Random.nextLong((500-skill*55).toLong(),(1100-skill*90).toLong())
+        pounceChance=config.getDouble("BasePounceChance")
+        val anticipationEnd=SystemClock.elapsedRealtime()+Random.nextLong((config.getDouble("MinAttemptDelay_s")*1000).toLong(),(config.getDouble("MaxAttemptDelay_s")*1000).toLong())
         var escapedEarly=false
         while(SystemClock.elapsedRealtime()<anticipationEnd) {
             val point=freshCube(cube)?.robotPoint()
@@ -142,7 +175,7 @@ private suspend fun RobotSession.keepaway() {
             robot.lightCube(0,0xffcc22)
             describeActivity("Too soon! Bring the cube back into reach.")
             vocal(VoiceIntent.CONFUSED,Mood.CURIOUS,interrupt=false);delay(500)
-            return@repeat
+            continue
         }
         val baseline=freshCube(cube)?.robotPoint() ?: error("Playing cube lost before pounce")
         val tap=SystemClock.elapsedRealtimeNanos()
@@ -151,12 +184,12 @@ private suspend fun RobotSession.keepaway() {
         var withdrew=false
         val hit=waitUntil(700) {
             val point=freshCube(cube)?.robotPoint()
-            if(point!=null && (point.forward-baseline.forward>30 || abs(point.right-baseline.right)>35)) withdrew=true
+            if(point!=null && (point.forward-baseline.forward>config.getDouble("CubeMovedThresholdDistance_mm") || abs(point.right-baseline.right)>config.getDouble("CubeMovedThresholdDistance_mm"))) withdrew=true
             robot.firstTapAfter(tap,setOf(0))!=null
         }
         when {
-            hit -> { cozmo++;result(false) }
-            withdrew -> { human++;result(true) }
+            hit -> { cozmo++;lastScored=SystemClock.elapsedRealtime();result(false) }
+            withdrew -> { human++;lastScored=SystemClock.elapsedRealtime();result(true) }
             else -> { vocal(VoiceIntent.CONFUSED,Mood.CURIOUS);describeActivity("No confirmed catch or withdrawal; reposition the cube") }
         }
         describeActivity("You $human · Cozmo $cozmo")
@@ -169,53 +202,92 @@ private suspend fun RobotSession.keepaway() {
     result(human>cozmo)
     describeActivity("${if(human>cozmo) "You won!" else "Cozmo won!"} You $human · Cozmo $cozmo")
 }
-private suspend fun RobotSession.memoryMatch(friend: Boolean) {
-    val colors=listOf(0xff5a44,0x48ff99,0x5599ff)
-    val pattern=mutableListOf<Int>()
-    val skill=settings.getInt("skill-memory",1).coerceIn(0,5)
-    var human=0;var cozmo=0;var best=0
-    for(round in 1..18) {
-        if(human>=3 || cozmo>=3) break
-        pattern+=Random.nextInt(3)
-        describeActivity("You $human · Cozmo $cozmo · watch round $round")
-        cue(Mood.CURIOUS,Behavior.LOOK);delay(700)
-        for(cube in pattern) {
-            lightAll(0);robot.lightCube(cube,colors[cube]);lookAtCube(cube,550)
-            delay(550);robot.lightCube(cube,0);delay(220)
+private suspend fun RobotSession.memoryNote(cube: Int,beatMs: Long) {
+    val colors=listOf(0xff3333,0xffff22,0x3377ff)
+    val token=actionEpoch;val owner=actionOwner
+    val started=kotlinx.coroutines.CompletableDeferred<Unit>()
+    val onStart: ()->Unit={
+        if(owns(token,owner)) { robot.lightCube(cube,colors[cube]);lookAtCube(cube,300);started.complete(Unit) }
+    }
+    if(settings.getBoolean("muted",false)) onStart()
+    else {
+        val frequency=listOf(523.25,659.25,783.99)[cube]
+        val count=(22050*.15).toInt()
+        val samples=IntArray(count) { i ->
+            val t=i/22050.0;val envelope=kotlin.math.sin(Math.PI*i/count).let { it*it }
+            (kotlin.math.sin(2*Math.PI*frequency*t)*6500*envelope).toInt()
         }
-        describeActivity(if(friend && round%2==0) "Friend's turn · repeat the sequence" else "Your turn · repeat the sequence")
-        var last=robot.tap?.second ?: 0L
-        var correct=true
+        check(robot.speakSamples(packLeveledSpeech(samples,targetRms=3500.0,raiseOnly=false),priority=2,onStarted=onStart)) { "Memory note audio unavailable" }
+    }
+    check(kotlinx.coroutines.withTimeoutOrNull(900) { started.await();true }==true) { "Memory note could not start" }
+    delay(300);robot.lightCube(cube,0);delay((beatMs-300).coerceAtLeast(0))
+}
+private suspend fun RobotSession.memoryMatch(mode: MemoryMode) {
+    val config=originalRules.memory
+    val minimum=config.getInt("MinSequenceLength");val maximum=config.getInt("MaxSequenceLength")
+    val skill=settings.getInt("skill-memory",1).coerceIn(0,3)
+    val curves=config.getJSONArray("CozmoGuessCubeCorrectPercentagePerSkill")
+    var humanLives=config.getInt("MaxLivesHuman");var cozmoLives=config.getInt("MaxLivesCozmo")
+    val initialHuman=humanLives;val initialCozmo=cozmoLives
+    var best=0;var length=minimum;var round=0
+    var pattern=List(length) { Random.nextInt(3) }
+    describeActivity(if(mode==MemoryMode.SOLO) "Solo Memory Match · $humanLives lives. Listen to each cube's note and repeat its lights." else "Memory Match · $humanLives lives each. You and Cozmo take turns remembering.")
+    while(humanLives>0 && (mode==MemoryMode.SOLO || cozmoLives>0)) {
+        round++
+        val beat=(originalRules.curve(config.getJSONObject("TimeBetweenBeat_Sec"),round.toDouble())*1000).toLong().coerceAtLeast(300)
+        describeActivity("Watch and listen · ${pattern.size} notes · Your lives $humanLives${if(mode==MemoryMode.VERSUS) " · Cozmo $cozmoLives" else ""}")
+        delay((config.getDouble("TimeWaitFirstBeat")*1000).toLong())
+        for(cube in pattern) memoryNote(cube,beat)
+        describeActivity("Your turn · repeat ${pattern.size} notes")
+        var last=SystemClock.elapsedRealtimeNanos();var correct=true
         for(expected in pattern) {
-            if(!waitUntil(7000) { robot.firstTapAfter(last)!=null }) { correct=false;break }
-            val event=robot.firstTapAfter(last) ?: error("Tap event unavailable")
-            if(event.first!=expected) { correct=false;break }
-            last=event.second;robot.lightCube(expected,colors[expected]);delay(120);robot.lightCube(expected,0)
-        }
-        if(!correct) {
-            cozmo++;result(false);pattern.clear()
-        } else {
-            best=maxOf(best,pattern.size)
-            describeActivity("Cozmo's turn · can he remember?")
-            cue(Mood.CURIOUS,Behavior.LOOK);delay(600)
-            var robotCorrect=true
-            val mistakeChance=(0.04+pattern.size*0.055-skill*0.025).coerceIn(0.015,0.5)
-            for(expected in pattern) {
-                val cube=if(Random.nextDouble()<mistakeChance) (expected+Random.nextInt(1,3))%3 else expected
-                lookAtCube(cube,550);robot.lightCube(cube,colors[cube])
-                delay(500);robot.lightCube(cube,0);delay(180)
-                if(cube!=expected) { robotCorrect=false;break }
+            if(!waitUntil((config.getDouble("IdleTimeoutSec")*1000).toLong()) { robot.firstTapAfter(last)!=null }) { correct=false;break }
+            val event=robot.firstTapAfter(last) ?: error("Memory Match tap unavailable")
+            last=event.second+(config.getDouble("TapBufferRobotTimeMS")*1_000_000).toLong()
+            if(event.first!=expected) {
+                robot.lightCube(event.first,0xff2222);delay(300);robot.lightCube(event.first,0)
+                correct=false;break
             }
-            if(!robotCorrect) { human++;result(true);pattern.clear() }
-            else { cue(Mood.HAPPY); if(pattern.size>=8) { human++;cozmo++;pattern.clear() } }
+            memoryNote(expected,300)
         }
-        describeActivity("You $human · Cozmo $cozmo");delay(1100)
+        if(correct) { best=maxOf(best,pattern.size);vocal(VoiceIntent.DELIGHT,Mood.HAPPY);awaitVoiceStart();awaitVoiceFinish() }
+        else { humanLives--;result(false) }
+        var robotCorrect=true
+        if(mode==MemoryMode.VERSUS && humanLives>0) {
+            describeActivity("Cozmo’s turn · thinking about ${pattern.size} notes")
+            vocal(VoiceIntent.THINK,Mood.CURIOUS);awaitVoiceStart();awaitVoiceFinish()
+            val chance=originalRules.curve(curves.getJSONObject(skill),pattern.size.toDouble()).coerceIn(0.0,1.0)
+            for(expected in pattern) {
+                val chosen=if(Random.nextDouble()<=chance) expected else (expected+Random.nextInt(1,3))%3
+                memoryNote(chosen,beat)
+                if(chosen!=expected) { robotCorrect=false;break }
+            }
+            if(!robotCorrect) { cozmoLives--;result(true) }
+        }
+        describeActivity("Your lives $humanLives${if(mode==MemoryMode.VERSUS) " · Cozmo $cozmoLives" else ""} · longest pattern $best")
+        if(humanLives==0 || mode==MemoryMode.VERSUS && cozmoLives==0) break
+        if(correct && robotCorrect) {
+            if(length>=maximum) break
+            length++;pattern=pattern+Random.nextInt(3)
+        } else { length=minimum;pattern=List(length) { Random.nextInt(3) } }
+        delay(1100)
     }
     settings.edit().putInt("best-original-memory",maxOf(best,settings.getInt("best-original-memory",0)))
-        .putInt("skill-memory",(skill+if(human>cozmo) 1 else -1).coerceIn(0,5)).apply()
-    if(human!=cozmo) care.apply(if(human>cozmo) "MemoryMatchLose" else "MemoryMatchWin")
-    recordGameResult(OriginalGame.MEMORY,human,cozmo)
-    describeActivity("${if(human>cozmo) "You won!" else if(cozmo>human) "Cozmo won!" else "Draw."} You $human · Cozmo $cozmo · longest pattern $best")
+        .putInt(if(mode==MemoryMode.SOLO) "memory-solo-last" else "memory-versus-last",best).apply()
+    if(mode==MemoryMode.SOLO) {
+        // Both original Memory Match outcomes have identical care deltas.
+        // Solo completion restores Play without recording a competitive win.
+        care.apply("MemoryMatchWin")
+        settings.edit().putInt("original-memory-solo-played",settings.getInt("original-memory-solo-played",0)+1).apply()
+        describeActivity("Solo finished · longest pattern $best · lives remaining $humanLives")
+    } else {
+        val won=humanLives>cozmoLives
+        settings.edit().putInt("skill-memory",(skill+if(won) 1 else -1).coerceIn(0,3)).apply()
+        care.apply(if(won) "MemoryMatchLose" else "MemoryMatchWin")
+        recordGameResult(OriginalGame.MEMORY,initialCozmo-cozmoLives,initialHuman-humanLives)
+        if(humanLives==cozmoLives) cue(Mood.CURIOUS) else result(won)
+        describeActivity("${if(humanLives==cozmoLives) "Draw!" else if(won) "You won!" else "Cozmo won!"} · Your lives $humanLives · Cozmo $cozmoLives · longest pattern $best")
+    }
 }
 internal fun RobotSession.feed() = runActivity("Feeding") {
     val cube = robot.cubeIds.firstOrNull() ?: error("Connect a cube to feed Cozmo.")

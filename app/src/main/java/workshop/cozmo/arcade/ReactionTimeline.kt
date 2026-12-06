@@ -100,6 +100,7 @@ internal suspend fun RobotSession.performReaction(performance: ReactionPerforman
             (beat.backpack ?: beat.light)?.let(robot::backpack)
         }
         awaitVoiceFinish()
+        if(performance.voice==VoiceIntent.FRUSTRATION) emotions.event("FinishedMinorFrustration")
     } finally {
         if(owns(token,owner)) {
             robot.cubeIds.indices.forEach { robot.lightCube(it,0) }

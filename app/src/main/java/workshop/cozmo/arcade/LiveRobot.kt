@@ -112,6 +112,7 @@ internal class LiveRobot(
     private var renderedFace: FaceParameters?=null
     private val desiredFace = AtomicReference(Mood.HAPPY)
     private val colors = java.util.concurrent.ConcurrentHashMap<Int, Int>()
+    private val cubePatterns=java.util.concurrent.ConcurrentHashMap<Int,List<Int>>()
     private val vision = FastVision(scope, context)
     val cubeVision get() = vision.cubes
     fun observeCarriedCube(id: Int?) { vision.carriedCubeId=id }
@@ -132,6 +133,7 @@ internal class LiveRobot(
     @Volatile private var stopRequested = false
     val detection get() = vision.result
     val objectVisionStatus get()=vision.objectStatus
+    val depthVisionStatus get()=vision.depthStatus
     var status by mutableStateOf("Disconnected")
         private set
     var connected by mutableStateOf(false)
@@ -234,7 +236,7 @@ internal class LiveRobot(
                 cubeIds = emptyList()
                 discoveredCubes = 0
                 rememberedCubes = 0
-                colors.clear()
+                colors.clear();cubePatterns.clear()
                 tap = null
                 tapEvents = 0
                 tapIntensity = null
@@ -453,14 +455,20 @@ internal class LiveRobot(
     }
     fun restoreBackpack() = backpack(if(telemetry?.charging==true) 0x20b050 else if(telemetry?.onCharger==true) 0x206030 else 0)
 
-    fun lightCube(index: Int, rgb: Int) {
-        val objectId = cubeIds.getOrNull(index) ?: return
-        if (colors.put(objectId, rgb) == rgb) return
-        val color = ((rgb shr 8) and 0xf800) or ((rgb shr 5) and 0x07e0) or ((rgb shr 3) and 31)
-        val lights = little(40)
-        repeat(4) { lights.putShort(color.toShort()).putShort(0).put(255.toByte()).put(0).put(0).put(0).putShort(0) }
-        offer(0x10, little(5).putInt(objectId).put(0).array())
-        offer(0x04, lights.array())
+    fun lightCube(index: Int,rgb: Int)=lightCubePattern(index,List(4) { rgb })
+    fun lightCubePattern(index: Int,pattern: List<Int>) {
+        if(pattern.size!=4 || !connected) return
+        val objectId=cubeIds.getOrNull(index) ?: return
+        val immutable=pattern.toList()
+        if(cubePatterns.put(objectId,immutable)==immutable) return
+        colors[objectId]=pattern.first()
+        val lights=little(40)
+        for(rgb in pattern) {
+            val color=((rgb shr 8) and 0xf800) or ((rgb shr 5) and 0x07e0) or ((rgb shr 3) and 31)
+            lights.putShort(color.toShort()).putShort(0).put(255.toByte()).put(0).put(0).put(0).putShort(0)
+        }
+        offer(0x10,little(5).putInt(objectId).put(0).array())
+        offer(0x04,lights.array())
     }
 
     private fun offer(id: Int, data: ByteArray = byteArrayOf()): Boolean {
@@ -696,7 +704,7 @@ internal class LiveRobot(
                         cubeIds = if (objectData.u8() != 0) (cubeIds + id).distinct().take(3) else cubeIds - id
                         if (id !in cubeIds) {
                             devices.remove(factoryId)
-                            colors.remove(id)
+                            colors.remove(id);cubePatterns.remove(id)
                             cubeTypes.remove(id)
                         }
                     }

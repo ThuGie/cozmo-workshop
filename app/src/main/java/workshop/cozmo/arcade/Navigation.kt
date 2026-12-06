@@ -41,7 +41,7 @@ internal fun LocalWorld.route(start: MapPoint,goal: MapPoint,now: Long,clearance
             if(dx==0 && dy==0) continue
             val next=Cell(current.x+dx,current.y+dy)
             if(abs(next.x)>28 || abs(next.y)>28 || !segmentClear(point(current),point(next),now,clearance)) continue
-            val cost=entry.cost+hypot(dx.toDouble(),dy.toDouble())
+            val cost=entry.cost+hypot(dx.toDouble(),dy.toDouble())*(if(groundKnown(point(next),now)) 1.0 else 1.4)
             if(cost>=(costs[next] ?: Double.POSITIVE_INFINITY)) continue
             costs[next]=cost;previous[next]=current
             open.add(Entry(next,cost,cost+hypot((next.x-destination.x).toDouble(),(next.y-destination.y).toDouble())))

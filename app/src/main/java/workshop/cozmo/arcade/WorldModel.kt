@@ -221,17 +221,14 @@ internal class LocalWorld {
         return MapPoint(surface.x+nx*standoff,surface.y+ny*standoff) to atan2(-ny,-nx)
     }
     fun occupied(point: MapPoint,now: Long,clearance: Double=60.0): Boolean =
-        positions.values.any { it.confidence>=.8 && now-it.seenAt in 0..45000 && hypot(it.x-point.x,it.y-point.y)<clearance } ||
+        cliffEdges.any { hypot(it.x-point.x,it.y-point.y)<maxOf(45.0,clearance-15) } || positions.values.any { it.confidence>=.8 && now-it.seenAt in 0..45000 && hypot(it.x-point.x,it.y-point.y)<clearance } ||
             obstacles.values.any { !carriedObstacle(it,now) && now-it.at in 0..8000 && hypot(it.x-point.x,it.y-point.y)<it.radius+clearance-25 }
     fun segmentClear(a: MapPoint,b: MapPoint,now: Long,clearance: Double=60.0): Boolean {
         val steps=kotlin.math.ceil(hypot(b.x-a.x,b.y-a.y)/15).toInt().coerceAtLeast(1)
         return (0..steps).all { i ->
             val t=i.toDouble()/steps
             val point=MapPoint(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t)
-            val heading=atan2(b.y-a.y,b.x-a.x)
-            !occupied(point,now,clearance) && listOf(-25.0,0.0,25.0).all { side ->
-                groundKnown(MapPoint(point.x-sin(heading)*side,point.y+cos(heading)*side),now)
-            }
+            !occupied(point,now,clearance)
         }
     }
     var pathBlockReason="No measured blocker";private set
@@ -241,6 +238,10 @@ internal class LocalWorld {
         val c=cos(heading);val s=sin(heading)
         val targetCenter=target?.takeIf { it.reliable && now-it.at in 0..499 }?.let(::cubeCenter)
         val targetHeight=target?.robotPoint(center=true)?.height
+        if(cliffEdges.any { edge ->
+            val x=edge.x-position.x;val y=edge.y-position.y
+            x*c+y*s in 0.0..distance+35 && abs(x*s-y*c)<65
+        }) { pathBlockReason="Previously sensed cliff ahead";return true }
         return obstacles.values.any {
             val x=it.x-position.x;val y=it.y-position.y
             // Intentional cube contact may ignore only that fresh cube's footprint,
@@ -271,6 +272,14 @@ internal class LocalWorld {
     }
     private val visited = mutableMapOf<Pair<Int,Int>,Int>()
     private var lastVisited: Pair<Int,Int>?=null
+    private val cliffEdges=mutableListOf<MapPoint>()
+    fun observeCliff(robot: Telemetry) {
+        val origin=robotPosition(robot);val heading=mapHeading(robot.heading.toDouble())
+        val edge=MapPoint(origin.x+35*cos(heading),origin.y+35*sin(heading))
+        if(cliffEdges.none { hypot(it.x-edge.x,it.y-edge.y)<25 }) cliffEdges+=edge
+        while(cliffEdges.size>128) cliffEdges.removeAt(0)
+        traversalFailed(robot,android.os.SystemClock.elapsedRealtime())
+    }
     private val movedAt=mutableMapOf<Int,Long>()
     // Bearings for looking only. Movement invalidates a cube's metric landmark,
     // but does not erase where to start visual reacquisition.
@@ -289,7 +298,7 @@ internal class LocalWorld {
         failedTraversals.addLast(FailedTraversal(robot.x,robot.y,robot.heading,now))
         while(failedTraversals.size>16) failedTraversals.removeFirst()
     }
-    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();searchViews.clear();visited.clear();failedTraversals.clear();movedAt.clear();searchHints.clear();explorationGoal=null;lastVisited=null }
+    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();searchViews.clear();visited.clear();failedTraversals.clear();movedAt.clear();searchHints.clear();cliffEdges.clear();explorationGoal=null;lastVisited=null }
     fun forget(id: Int, observedAt: Long? = null) {
         positions.remove(id)?.let { searchHints[id]=it }
         if(observedAt!=null) movedAt[id]=observedAt

@@ -48,6 +48,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private var lastMotionReaction=0L
     private var runningBehavior: Behavior?=null
     private var lastVisualStall = 0L
+    private var edgeRecovering=false
+    private data class SafeForward(val state: Telemetry,val at: Long)
+    private val safeForward=java.util.ArrayDeque<SafeForward>()
     private var lastSeenHand: HandObservation? = null
     private var expression by mutableStateOf(Mood.CURIOUS)
     val currentMood get()=expression
@@ -153,10 +156,10 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         lastObservation = event
         when(event) {
             is ObservationEvent.PickedUp,is ObservationEvent.PlacedDown -> {
-                worldModel.invalidate();robot.invalidateTracking();heldCubeId=null;home.invalidate("robot repositioned")
+                safeForward.clear();worldModel.invalidate();robot.invalidateTracking();heldCubeId=null;home.invalidate("robot repositioned")
             }
             is ObservationEvent.LocalizationLost -> {
-                worldModel.invalidate();robot.invalidateTracking();home.invalidate("localization lost")
+                safeForward.clear();worldModel.invalidate();robot.invalidateTracking();home.invalidate("localization lost")
             }
             is ObservationEvent.CubeMoved -> worldModel.forget(event.cube,event.at)
         }
@@ -314,6 +317,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     autonomous && now-(robot.tap?.second ?: 0L)/1_000_000 in 0..1000 || now-robot.pokedAt in 0..1000) lastSocialAt=now
                 val pet=robot.observedPet.takeIf { detection!=null }
                 if(pet!=null) lastPetSeen=now else if(now-lastPetSeen>10000) lastPetReacted=null
+                while(safeForward.peekFirst()?.let { now-it.at>1800 }==true) safeForward.removeFirst()
+                if(state!=null && robot.telemetryFresh && !state.blocked && state.leftWheel>5 && state.rightWheel>5 && safeForward.peekLast()?.at!=robot.telemetryAt)
+                    safeForward.addLast(SafeForward(state,robot.telemetryAt))
                 val observedAt = robot.telemetryAt
                 val world = WorldSnapshot(SystemClock.elapsedRealtime(), robot.connected, observedAt,
                     state?.pickedUp == true, state?.unsafe == true, state?.charging == true,
@@ -332,8 +338,16 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 val crossingRamp = wakingUp && (robot.departureInProgress || wakeStage==WakeStage.VERIFYING_FLOOR) && robot.telemetryFresh &&
                     state?.pickedUp == false && !state.falling
                 if ((autonomous || busy || lease.owner==ControlOwner.MANUAL) && !world.safe && !crossingRamp) {
-                    pause("Movement paused: ${safetyReason()}")
-                    if(world.fresh) vocal(if(state?.cliff==true) VoiceIntent.FEAR else VoiceIntent.ALARM,Mood.SURPRISED)
+                    val recent=safeForward.takeIf { samples -> samples.peekLast()?.let { now-it.at<250 }==true }?.firstOrNull { sample -> state!=null && now-sample.at<1500 &&
+                        (state.x-sample.state.x)*kotlin.math.cos(sample.state.heading)+(state.y-sample.state.y)*kotlin.math.sin(sample.state.heading)>=45 &&
+                        kotlin.math.abs((state.x-sample.state.x)*kotlin.math.sin(sample.state.heading)-(state.y-sample.state.y)*kotlin.math.cos(sample.state.heading))<10 &&
+                        kotlin.math.abs(kotlin.math.atan2(kotlin.math.sin((state.heading-sample.state.heading).toDouble()),kotlin.math.cos((state.heading-sample.state.heading).toDouble())))<.15 }
+                    if(autonomous && world.fresh && state?.cliff==true && !state.pickedUp && !state.falling && !state.onCharger && recent!=null && !edgeRecovering) {
+                        beginEdgeRetreat(state)
+                    } else {
+                        pause("Movement paused: ${safetyReason()}")
+                        if(world.fresh) vocal(if(state?.cliff==true) VoiceIntent.FEAR else VoiceIntent.ALARM,Mood.SURPRISED)
+                    }
                 }
                 val hand = visibleHand()
                 if (autonomous && heldCubeId==null && !wakingUp && hand != null && now-lastHandReaction > 8000) {
@@ -502,6 +516,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         return lease.epoch
     }
     private fun cancelActions(owner: ControlOwner) {
+        safeForward.clear()
         returnFromActivity=false
         commentaryJob?.cancel(); commentaryJob=null
         lease.take(owner)
@@ -745,15 +760,18 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         if(runway<65) {
                             val travelled=kotlin.math.hypot((state.x-previousScout.first).toDouble(),(state.y-previousScout.second).toDouble())
                             scouting+=travelled;previousScout=state.x to state.y
-                            if(scouting>=100 || worldModel.pathBlocked(state,SystemClock.elapsedRealtime(),110.0)) {
-                                activity="Looking for another way"
-                                worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
-                                detail="Unconfirmed floor ahead; ending this bounded scouting pass"
-                                break
+                            if(worldModel.pathBlocked(state,SystemClock.elapsedRealtime(),140.0)) {
+                                worldModel.traversalFailed(state,SystemClock.elapsedRealtime());break
                             }
-                            activity="Scouting the floor"
-                            detail="Moving cautiously while measuring the ground"
-                            robot.driveVelocity(40f,0f);delay(65)
+                            if(scouting>=300) {
+                                robot.stop();activity="Surveying the floor"
+                                surveyFloor();scouting=0.0
+                                robot.telemetry?.let { previousScout=it.x to it.y }
+                                continue
+                            }
+                            activity="Exploring new ground"
+                            detail="Watching the camera and cliff sensor as I explore"
+                            robot.driveVelocity(if(needs.energy<25 || needs.tune<15) 40f else 80f,0f);delay(65)
                             continue
                         }
                         previousScout=state.x to state.y
@@ -1015,6 +1033,49 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 }
             } finally {
                 if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop()
+            }
+        }
+    }
+    private fun beginEdgeRetreat(origin: Telemetry) {
+        cancelActions(ControlOwner.SAFETY)
+        autonomous=false;edgeRecovering=true
+        worldModel.observeCliff(origin)
+        val token=lease.epoch
+        activity="Backing away from an edge";detail="Returning along the path I just drove"
+        trace("Cliff: cancelled previous motion; bounded reverse recovery requested")
+        robot.enableControl(true)
+        reaction=scope.launch {
+            var recovered=false
+            try {
+                check(robot.retreatFromCliff()) { "Cliff retreat rejected" }
+                val retreatStarted=SystemClock.elapsedRealtime()
+                val deadline=retreatStarted+1400
+                var previousAt=0L;var clearFrames=0
+                while(SystemClock.elapsedRealtime()<deadline && lease.valid(token,ControlOwner.SAFETY)) {
+                    val state=robot.telemetry ?: break
+                    check(robot.telemetryFresh && !state.pickedUp && !state.falling && !state.onCharger && kotlin.math.abs(state.pitch)<.2f) { "Retreat interrupted by robot state" }
+                    val yaw=kotlin.math.atan2(kotlin.math.sin((state.heading-origin.heading).toDouble()),kotlin.math.cos((state.heading-origin.heading).toDouble()))
+                    check(kotlin.math.abs(yaw)<.15) { "Retreat heading changed" }
+                    val back=-((state.x-origin.x)*kotlin.math.cos(origin.heading)+(state.y-origin.y)*kotlin.math.sin(origin.heading))
+                    check(back>=-3) { "Unexpected forward movement during retreat" }
+                    check(SystemClock.elapsedRealtime()-retreatStarted<600 || back>=2) { "No measured reverse progress" }
+                    if(robot.telemetryAt!=previousAt) { previousAt=robot.telemetryAt;clearFrames=if(state.cliff) 0 else clearFrames+1 }
+                    if(back>=25 && clearFrames>=3) { recovered=true;break }
+                    if(back>=39) break
+                    delay(30)
+                }
+            } catch(cancelled: CancellationException) { throw cancelled }
+            catch(failure: Exception) { trace("Cliff recovery: ${failure.message}") }
+            finally {
+                edgeRecovering=false;safeForward.clear()
+                if(lease.valid(token,ControlOwner.SAFETY)) {
+                    robot.stop()
+                    if(recovered && robot.telemetryFresh && robot.telemetry?.blocked==false) {
+                        policy.defer(Behavior.EXPLORE,SystemClock.elapsedRealtime()+1500)
+                        trace("Cliff retreat measured and sensor cleared; choosing a new activity")
+                        resume(movement)
+                    } else { robot.enableControl(false);activity="Edge detected · move Cozmo to a safe spot and resume";detail="Automatic retreat could not be confirmed" }
+                }
             }
         }
     }

@@ -62,7 +62,8 @@ internal class LiveRobot(
         val forward: Float, val turn: Float, val until: Long,
         val chargerOrigin: Pair<Float, Float>? = null,
         val contactsClearedAt: Pair<Float, Float>? = null,
-        val speed: Float = 90f, val acceleration: Float=220f
+        val speed: Float = 90f, val acceleration: Float=220f,
+        val retreatOrigin: Telemetry?=null
     )
     private data class Sent(val sequence: Int, val command: Command, val at: Long, val lastSequence: Int = sequence)
 
@@ -307,6 +308,13 @@ internal class LiveRobot(
         drive.set(Drive(linear/scale,angular/scale,now()+225,speed=speed))
     }
 
+    /** Reverse-only exception; firmware cliff stopping stays enabled. */
+    internal fun retreatFromCliff(): Boolean {
+        val state=telemetry ?: return false
+        if(!controlEnabled || !telemetryFresh || !state.cliff || state.onCharger || state.pickedUp || state.falling || kotlin.math.abs(state.pitch)>.2f) return false
+        drive.set(Drive(-1f,0f,now()+1400,speed=60f,acceleration=150f,retreatOrigin=state))
+        return true
+    }
     fun leaveCharger() {
         val state = telemetry ?: return
         if (!controlEnabled || !connected || !state.onCharger || state.unsafe) return
@@ -799,11 +807,16 @@ internal class LiveRobot(
                 val withinDeparture = departure != null && state != null && request != null && request.until > time &&
                     kotlin.math.hypot(state.x-departure.first,state.y-departure.second) < 180f &&
                     (clear == null || kotlin.math.hypot(state.x-clear.first,state.y-clear.second) < 130f)
-                val blockedFlags = if (withinDeparture) 0x28 else 0x4028
+                val retreat=request?.retreatOrigin
+                val retreatYaw=if(retreat!=null && state!=null) kotlin.math.atan2(kotlin.math.sin((state.heading-retreat.heading).toDouble()),kotlin.math.cos((state.heading-retreat.heading).toDouble())) else 0.0
+                val withinRetreat=retreat!=null && state!=null && request!=null && request.until>time && request.forward<0 && request.turn==0f &&
+                    !state.onCharger && !state.pickedUp && !state.falling && kotlin.math.abs(state.pitch)<.2f && kotlin.math.abs(retreatYaw)<.15 &&
+                    kotlin.math.hypot(state.x-retreat.x,state.y-retreat.y)<40f
+                val blockedFlags = if (withinDeparture || withinRetreat) 0x28 else 0x4028
                 val validState = lastState > 0 && time-lastState < 300 && state != null && state.flags and blockedFlags == 0
                 motorReady = controlEnabled && validState
                 val shouldDrive = controlEnabled && validState && request != null && request.until > time &&
-                    (if (departure != null) withinDeparture else state?.onCharger == false)
+                    (if (departure != null) withinDeparture else if(retreat!=null) withinRetreat else state?.onCharger == false)
                 val poseInterrupted = !motorReady && pending?.command?.packets()?.any { it.id in setOf(0x36,0x37) } == true
                 if (!motorReady) commands.removeIf { it.id in setOf(0x36, 0x37) }
                 if (stopRequested || moving && !shouldDrive || poseInterrupted) {

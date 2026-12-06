@@ -38,6 +38,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
     private var objectJob: Job?=null
     private var objectStarted=0L
     private var objectBatch=emptyList<SeenObject>()
+    private var previousObjects=emptyList<SeenObject>()
     val handStatus get()=hands?.status ?: "No hand detector"
     val cubes=context?.let(::CubeVision)
     val charger=context?.let(::ChargerVision)
@@ -177,7 +178,11 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                 synchronized(lock) {
                     if(token==generation && !closed) {
                         objectBatch=found.filter { item ->
-                            if(item.label!="person") item.confidence>=.65f
+                            if(item.label!="person") item.confidence>=.65f || previousObjects.any { previous ->
+                                previous.label==item.label && at-previous.at in 1..1600 &&
+                                    minOf(item.right,previous.right)>maxOf(item.left,previous.left) &&
+                                    minOf(item.bottom,previous.bottom)>maxOf(item.top,previous.top)
+                            }
                             else item.confidence>=.75f && faceBatch.at>0 && at-faceBatch.at in -500..700 && faceBatch.tracks.any { face ->
                                 face.x in item.left..item.right && face.y in item.top..(item.top+(item.bottom-item.top)*.65f)
                             } && handBatch.none { hand ->
@@ -185,6 +190,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
                                     (item.right-item.left)*(item.bottom-item.top)<hand.span*hand.span*2
                             }
                         }
+                        previousObjects=found
                         val animal=found.firstOrNull { it.confidence>=.65f && it.label.lowercase() in setOf("cat","dog") }
                         if(animal!=null) {
                             val current=PetObservation(if(animal.label.equals("cat",true)) PetKind.CAT else PetKind.DOG,animal.confidence,at)
@@ -283,7 +289,7 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
         synchronized(lock) {
             lightSpot=null
             fast=Detection();faceBatch=Faces();handBatch=emptyList();objectBatch=emptyList();handAt=0;courseMarkers=emptySet();courseTower=emptyList()
-            previousLabels=emptySet();groundedLabels=emptyList();labelledAt=0;labelTime=0
+            previousObjects=emptyList();previousLabels=emptySet();groundedLabels=emptyList();labelledAt=0;labelTime=0
             labels=emptyList();petCandidate=null;confirmedPet=null;geometryStatus="Waiting for camera";publish()
         }
     }

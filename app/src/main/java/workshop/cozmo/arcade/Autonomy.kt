@@ -57,7 +57,7 @@ internal class BehaviorPolicy {
     var explanation="Waiting for a session";private set
     private var lastTap = 0L
     private var previous: Behavior? = null
-    fun select(world: WorldSnapshot, needs: Needs, movement: Boolean): Behavior? {
+    fun select(world: WorldSnapshot, needs: Needs, movement: Boolean, preference: Behavior?=null): Behavior? {
         if(!world.safe) {
             explanation=when { !world.connected->"Disconnected";!world.fresh->"Robot state is stale";world.pickedUp->"Picked up";else->"Safety sensor active" }
             return null
@@ -100,7 +100,8 @@ internal class BehaviorPolicy {
         val available=candidates.filter { (b,_) -> available(b,world.now) || b==placedChoice }
         val ranked=available.map { (b,score) ->
             val continuity=if(ordinaryActivity.isNotEmpty() && world.now<ordinaryUntil && activityOf(b)==ordinaryActivity) 8 else 0
-            b to (score+continuity-if(b==previous) 15 else 0)
+            val preferenceBonus=if(b==preference && !world.carryingCube) 16 else 0
+            b to (score+continuity+preferenceBonus-if(b==previous) 15 else 0)
         }.sortedByDescending { it.second }
         val selected=placedChoice?.takeIf { choice -> available.any { it.first==choice } } ?: ranked.firstOrNull()?.first
         val limits=buildList {

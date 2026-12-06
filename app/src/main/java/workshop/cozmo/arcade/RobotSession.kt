@@ -107,6 +107,15 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     val companion = LocalCompanion(app)
     private val personalitySpeech by lazy { OfflineSpeech(app) }
     private var commentaryJob: Job? = null
+    private enum class ObjectResponse { LOOK, CHEER, ROAM }
+    private data class ObjectChoice(val label: String,val response: ObjectResponse,val at: Long)
+    private var objectChoice: ObjectChoice?=null
+    private var preferredActivity: Pair<Behavior,Long>?=null
+    private val noticedItems=mutableMapOf<String,Long>()
+    private var lastItemReaction=0L
+    private fun interestingItem()=robot.detection.takeIf { robot.cameraFresh && it.fresh }?.objects
+        ?.filter { SystemClock.elapsedRealtime()-it.at in 0..800 && it.label !in setOf("cat","dog","person") }
+        ?.maxByOrNull { it.confidence }
     private var lastCommentaryAttempt=0L
     private val commentedScenes=linkedMapOf<String,Long>()
     private val spokenComments=ArrayDeque<String>()
@@ -116,7 +125,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     fun enablePersonality(enabled: Boolean) {
         personalityEnabled=enabled
         prefs.edit().putBoolean("llm-personality",enabled).apply()
-        if(!enabled) { commentaryJob?.cancel(); personalityStatus="Spontaneous comments off" }
+        if(!enabled) { commentaryJob?.cancel();objectChoice=null;preferredActivity=null;personalityStatus="Local personality decisions off" }
     }
     private val speech by lazy { OfflineSpeech(app) }
     internal val songScores by lazy { SongScores(app) }
@@ -445,7 +454,12 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     acceptInvitation()
                 }
                 if (autonomous && reaction?.isActive != true) {
-                    policy.select(world, needs, movement)?.let { play(it) }
+                    val preference=preferredActivity?.takeIf { now-it.second in 0..8000 }?.first
+                    policy.select(world, needs, movement,preference)?.let { choice ->
+                        if(preference==choice) trace("Local model preference accepted: ${choice.title}")
+                        preferredActivity=null
+                        play(choice)
+                    }
                 }
                 if ((autonomous || busy || vocalExpression != null) && now - lastEye > 30) {
                     if(now>=directedUntil) directedGaze=null
@@ -472,13 +486,16 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             }
         }
     }
-    private data class PersonalityScene(val key: String,val facts: String)
+    private data class PersonalityScene(val key: String,val facts: String,val item: String?=null)
     private fun personalityFacts(): PersonalityScene? {
         if(!active || !autonomous || wakingUp || !robot.telemetryFresh || robot.telemetry?.blocked!=false) return null
         val seen=robot.detection.takeIf { it.fresh }
         val labels=if(seen!=null) (robot.groundedSceneLabels+seen.objects.filter { nowObject -> SystemClock.elapsedRealtime()-nowObject.at in 0..650 }.map { it.label }).distinct().sorted() else emptyList()
         val names=seen?.takeIf { it.facesFresh }?.familiar.orEmpty().sorted()
         val cubes=robot.cubeVision?.poses.orEmpty().filter { freshCube(it.cubeId)!=null }.map { it.cubeId }.sorted()
+        val item=interestingItem()
+        if(item!=null && names.isEmpty() && seen?.hands.isNullOrEmpty() && seen?.faces==0)
+            return PersonalityScene("item:${item.label}","Camera estimate: ${item.label}. Current activity: $activity.",item.label)
         // A comment has one subject. Unrelated activity changes must not suppress a
         // still-visible subject, and an old subject must never survive its observation.
         val focus=when {
@@ -498,11 +515,12 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         return PersonalityScene(key,focus)
     }
     private fun tickPersonality(now: Long) {
-        if(!personalityEnabled || prefs.getBoolean("muted",false) || commentaryJob?.isActive==true ||
-            now-lastCommentaryAttempt<25000 || robot.speaking) return
+        if(!personalityEnabled || commentaryJob?.isActive==true || now-lastCommentaryAttempt<9000) return
         val scene=personalityFacts() ?: return
+        val roaming=scene.key.startsWith("activity:")
+        if(scene.item==null && !roaming && (prefs.getBoolean("muted",false) || robot.speaking || now-lastCommentaryAttempt<25000)) return
         val facts=scene.facts
-        if(now-(commentedScenes[scene.key] ?: -180000L)<180000) return
+        if(now-(commentedScenes[scene.key] ?: -180000L)<(if(scene.item!=null) 45000 else 180000)) return
         lastCommentaryAttempt=now
         val token=lease.epoch
         val owner=lease.owner
@@ -513,6 +531,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 personalityStatus="Thinking on deviceâ€¦"
                 companion.prepare()
                 val line=companion.reply(
+                    (if(scene.item!=null) "Choose a reaction to the observed item. Reply exactly LOOK|words, CHEER|words, or ROAM|words. LOOK means inspect it, CHEER means lift a playful salute, ROAM means keep exploring. "
+                    else if(roaming) "Choose your next preference among EXPLORE, LOOK, INVITE, STRETCH. Reply exactly CHOICE|words with one of those four choices. "
+                    else "") +
                     "Spontaneously react as yourself ONLY to the supplied focus. Do not mention other activities or observations. " +
                     "You are curious, mischievous, fond of cubes and humans, and proudly tiny. " +
                     "Use a fun exclamation or playful thought, at most 12 words. " +
@@ -520,11 +541,28 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     "Only call a ball a football if labels include football, soccer ball, or both soccer and ball. " +
                     "Say SKIP if nothing merits a comment. Recent things you said: ${spokenComments.takeLast(4)}",mood,facts,spontaneous=true)
                 // A slow model must never narrate an old scene or speak after Stop/takeover.
-                if(!personalityEnabled || !lease.valid(token,owner) || personalityFacts()?.key!=scene.key || robot.speaking) {
+                if(!personalityEnabled || !lease.valid(token,owner) || personalityFacts()?.key!=scene.key) {
                     personalityStatus="Discarded comment: context changed"; return@launch
                 }
                 if(line==null) { personalityStatus=companion.replyStatus; return@launch }
-                val words=line.trim().trim('"').split(Regex("\\s+")).take(12).joinToString(" ").take(120)
+                val reply=line.trim().trim('"')
+                if(scene.item!=null) {
+                    val choice=ObjectResponse.entries.firstOrNull { it.name==reply.substringBefore('|').trim().uppercase() }
+                    if(choice==null || '|' !in reply) { personalityStatus="Local model skipped this decision";return@launch }
+                    objectChoice=ObjectChoice(scene.item,choice,SystemClock.elapsedRealtime())
+                    commentedScenes[scene.key]=SystemClock.elapsedRealtime()
+                    personalityStatus="Local model chose ${choice.name.lowercase()} for ${scene.item}"
+                    trace(personalityStatus)
+                } else if(roaming) {
+                    val preference=setOf(Behavior.EXPLORE,Behavior.LOOK,Behavior.INVITE,Behavior.STRETCH)
+                        .firstOrNull { it.name==reply.substringBefore('|').trim().uppercase() }
+                    if(preference==null || '|' !in reply) return@launch
+                    preferredActivity=preference to SystemClock.elapsedRealtime()
+                    commentedScenes[scene.key]=SystemClock.elapsedRealtime()
+                    personalityStatus="Local model prefers ${preference.title}"
+                }
+                if(robot.speaking || prefs.getBoolean("muted",false)) return@launch
+                val words=(if(scene.item==null && !roaming) reply else reply.substringAfter('|')).trim().split(Regex("\\s+")).take(12).joinToString(" ").take(120)
                 if(words.isBlank() || words.trimEnd('.','!').equals("SKIP",true) || spokenComments.any { it.equals(words,true) }) { personalityStatus="Listening and looking"; return@launch }
                 val frames=personalitySpeech.synthesize(words,mood)
                 if(!personalityEnabled || !lease.valid(token,owner) || personalityFacts()?.key!=scene.key || robot.speaking) return@launch
@@ -584,6 +622,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         return lease.epoch
     }
     private fun cancelActions(owner: ControlOwner) {
+        objectChoice=null
+        preferredActivity=null
         resumeAfterPlacement=false;placementSafeSince=0L
         safeForward.clear()
         returnFromActivity=false
@@ -616,6 +656,41 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         policy.defer(Behavior.CUBE_PLAY,now+Behavior.CUBE_PLAY.cooldown)
         trace("Starting ${choice.trick.title} with observed cube ${choice.target}")
         cubeTrick(choice.trick,false,choice.target)
+        return true
+    }
+    private suspend fun noticeItem(token: Long): Boolean {
+        val item=interestingItem() ?: return false
+        val now=SystemClock.elapsedRealtime()
+        val selected=objectChoice?.takeIf { personalityEnabled && it.label==item.label && now-it.at in 0..4000 }
+        if(selected==null && (now-lastItemReaction<9000 || now-(noticedItems[item.label] ?: -45000L)<45000)) return false
+        objectChoice=null
+        lastItemReaction=now
+        noticedItems[item.label]=now
+        val response=selected?.response ?: ObjectResponse.LOOK
+        if(response==ObjectResponse.ROAM) return false
+        robot.stop()
+        describeActivity(if(response==ObjectResponse.CHEER) "Cheering at the ${item.label}" else "Looking at the ${item.label}")
+        if(response==ObjectResponse.CHEER) robot.setLift(70f)
+        else freeplaySound(VoiceIntent.CURIOUS)
+        try {
+            repeat(9) {
+                if(!owns(token,ControlOwner.AUTONOMY) || !robot.telemetryFresh || robot.telemetry?.blocked!=false) return true
+                val target=interestingItem()?.takeIf { it.label==item.label } ?: return true
+                val x=(target.left+target.right)/2-.5f
+                val y=(target.top+target.bottom)/2
+                faceAt(if(response==ObjectResponse.CHEER) Mood.HAPPY else Mood.CURIOUS,x*2,1.08f,180)
+                robot.setHead(((robot.telemetry?.headAngle ?: 0f)+(.5f-y)*.3f).coerceIn(-.25f,.6f))
+                if(movement && robot.detection.navigationReady && kotlin.math.abs(x)>.10f)
+                    robot.driveVelocity(0f,(-x*2.8f).coerceIn(-1.0f,1.0f))
+                else robot.stop()
+                delay(85)
+            }
+        } finally {
+            if(owns(token,ControlOwner.AUTONOMY)) {
+                robot.stop();robot.setHead(-.06f)
+                if(response==ObjectResponse.CHEER) robot.setLift(RobotMotion.MIN_LIFT)
+            }
+        }
         return true
     }
     private fun play(behavior: Behavior) {
@@ -831,6 +906,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         worldModel.observeObstacles(seen.obstacles,SystemClock.elapsedRealtime())
                         worldModel.observeGround(seen.ground,SystemClock.elapsedRealtime())
                         if(startVisibleTrick()) return@launch
+                        preferredActivity?.takeIf { it.first!=Behavior.EXPLORE &&
+                            SystemClock.elapsedRealtime()-it.second in 0..8000 && policy.available(it.first,SystemClock.elapsedRealtime()) }
+                            ?.let { return@launch }
                         if(seen.depth?.nearbyMm!=null) {
                             worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
                             trace("AI obstacle estimate blocked this route: ${seen.depth.nearbyMm.toInt()} mm; ${seen.depth.anchors} visual scale anchors")
@@ -846,6 +924,11 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         }
                         // Raw quadrilaterals have no object identity or distance. Only measured
                         // cube poses and the obstacle map above can veto this route.
+                        if(noticeItem(token)) {
+                            progressAt=SystemClock.elapsedRealtime()
+                            steerAt=0L
+                            continue
+                        }
                         val distanceFromStart=kotlin.math.hypot(state.x-origin.x,state.y-origin.y)
                         if(distanceFromStart>900f) break
                         if(sadWalk && SystemClock.elapsedRealtime()>=sadWalkEnd) {

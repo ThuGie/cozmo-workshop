@@ -21,14 +21,14 @@ internal class ObjectVision(private val context: Context): AutoCloseable {
         return try {
             val model=detector ?: ObjectDetector.createFromOptions(context,
                 ObjectDetector.ObjectDetectorOptions.builder()
-                    .setBaseOptions(BaseOptions.builder().setModelAssetPath("vision/efficientdet_lite0.tflite").build())
-                    .setRunningMode(RunningMode.IMAGE).setScoreThreshold(.55f).setMaxResults(6).build()).also { detector=it }
+                    .setBaseOptions(BaseOptions.builder().setModelAssetPath("vision/efficientdet_lite2.tflite").build())
+                    .setRunningMode(RunningMode.IMAGE).setScoreThreshold(.43f).setMaxResults(10).build()).also { detector=it }
             val image=BitmapImageBuilder(bitmap.copy(Bitmap.Config.ARGB_8888,false)).build()
             val found=try { model.detect(image) } finally { image.close() }
             val objects=found.detections().mapNotNull { detection ->
                 val category=detection.categories().maxByOrNull { it.score() } ?: return@mapNotNull null
                 val box=detection.boundingBox()
-                if(box.width()<=0 || box.height()<=0) return@mapNotNull null
+                if(box.width()<=0 || box.height()<=0 || category.categoryName() in setOf("","???")) return@mapNotNull null
                 SeenObject(category.categoryName(),category.score(),(box.left/bitmap.width).coerceIn(0f,1f),
                     (box.top/bitmap.height).coerceIn(0f,1f),(box.right/bitmap.width).coerceIn(0f,1f),
                     (box.bottom/bitmap.height).coerceIn(0f,1f),at)

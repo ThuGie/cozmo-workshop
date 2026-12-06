@@ -26,7 +26,7 @@ internal fun WorkshopSettings(session: RobotSession,muted: Boolean,onMute: (Bool
         SettingsToggle("Return home to rest","Uses a remembered dock or a calibrated charger sticker.",session.returnHomeToRest,session::enableReturnHomeToRest)
         HorizontalDivider()
         Text("His own little personality",style=MaterialTheme.typography.titleLarge)
-        SettingsToggle("Spontaneous comments","On-device AI reacts to what he sees and chooses to do.",session.personalityEnabled,session::enablePersonality)
+        SettingsToggle("Local personality","Let Cozmo choose what to do and comment on things he sees.",session.personalityEnabled,session::enablePersonality)
         Text(session.personalityStatus,style=MaterialTheme.typography.bodyMedium)
         OutlinedButton(onClick=onPersonality) { Text(if(session.companion.installed) "Chat & model settings" else "Set up personality") }
         HorizontalDivider()

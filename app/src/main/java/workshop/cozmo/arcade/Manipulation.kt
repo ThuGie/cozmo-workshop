@@ -235,9 +235,36 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
     }
     when(trick) {
         CubeTrick.PICKUP -> pickup()
-        CubeTrick.CARRY -> { pickup();describeActivity("Carrying the cube");driveDistance(45f);check(freshCube(first)!=null) { "Carried cube no longer visible" } }
+        CubeTrick.CARRY -> {
+            pickup()
+            describeActivity("Taking my cube for a walk")
+            var walked=0
+            for(step in 1..5) {
+                val state=robot.telemetry ?: error("Robot state lost")
+                val now=SystemClock.elapsedRealtime()
+                if(!robot.cameraFresh || !robot.detection.fresh || !robot.detection.navigationReady ||
+                    robot.detection.depth?.nearbyMm!=null || robot.detection.depth?.caution==true ||
+                    navigationWorld.pathBlocked(state,now,100.0,target=freshCube(first)) ||
+                    navigationWorld.runway(state,now)<75) break
+                driveDistance(25f)
+                walked+=25
+                check(freshCube(first)!=null) { "Carried cube no longer visible" }
+                if(step==3) vocal(VoiceIntent.PRIDE,Mood.HAPPY)
+            }
+            if(walked==0 && !sparked) {
+                place();recordCubePlay(trick,first,false);describeActivity("Set my cube down here");return@runActivity
+            }
+            check(walked>0) { "No clear floor ahead to carry the cube" }
+        }
         CubeTrick.PLACE -> place()
-        CubeTrick.WORKOUT -> { pickup();repeat(3) { check(liftTo(70f));check(liftTo(50f)) };emotions.event("StrongWorkoutCompleted") }
+        CubeTrick.WORKOUT -> {
+            pickup()
+            for(height in listOf(70f,80f,RobotMotion.MAX_LIFT)) {
+                vocal(VoiceIntent.EFFORT,Mood.CURIOUS)
+                check(liftTo(height));delay(300);check(liftTo(50f));delay(250)
+            }
+            emotions.event("StrongWorkoutCompleted")
+        }
         CubeTrick.ROLL -> {
             check(liftTo(32f));approachCube(first,75.0);driveDistance(18f)
             val rollStarted=SystemClock.elapsedRealtime()

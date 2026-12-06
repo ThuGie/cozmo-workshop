@@ -683,14 +683,12 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             if (!lease.valid(token, ControlOwner.AUTONOMY)) return@launch
             if (behavior == Behavior.GREET) {
                 try {
-                    repeat(12) {
+                    repeat(45) {
                         if(!lease.valid(token,ControlOwner.AUTONOMY)) return@launch
                         val face=robot.detection.takeIf { robot.cameraFresh && it.facesFresh }?.tracks?.firstOrNull()
                         if(face==null) { robot.stop();delay(100);return@repeat }
                         robot.setHead(((.5f-face.y)*.65f+.25f).coerceIn(-.15f,.65f))
-                        if(movement && robot.cameraFresh && robot.detection.navigationReady && kotlin.math.abs(face.x-.5f)>.22f) {
-                            robot.drive(0,if(face.x>.5f) -1 else 1,35f)
-                        } else robot.stop()
+                        followSocialTarget(face.x,face.width,.18f,robot.detection.faceAt)
                         delay(100)
                     }
                 } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
@@ -936,6 +934,24 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.setLift(32f) }
         }
     }
+    private fun followSocialTarget(x: Float,size: Float,standOff: Float,observedAt: Long) {
+        val now=SystemClock.elapsedRealtime()
+        val state=robot.telemetry
+        val vision=robot.detection
+        if(!movement || heldCubeId!=null || state==null || state.blocked || !robot.telemetryFresh ||
+            !robot.cameraFresh || !vision.fresh || !vision.navigationReady || now-observedAt !in 0..400) {
+            robot.stop()
+            return
+        }
+        val offset=x-.5f
+        val yaw=if(kotlin.math.abs(offset)>.08f) (-offset*3.4f).coerceIn(-1.35f,1.35f) else 0f
+        val forward=if(size in .035f..standOff && kotlin.math.abs(offset)<.20f &&
+            vision.depth?.nearbyMm==null && vision.depth?.caution!=true &&
+            worldModel.runway(state,now)>=90 && !worldModel.pathBlocked(state,now,120.0)) {
+            ((standOff-size)*420f).coerceIn(0f,65f)
+        } else 0f
+        if(forward==0f && yaw==0f) robot.stop() else robot.driveVelocity(forward,yaw)
+    }
     private fun reactToHand() {
         val token=lease.take(ControlOwner.AUTONOMY)
         activity="Playing with your hand"
@@ -962,12 +978,14 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 val initialPoke=robot.pokedAt
                 var bumped=false
                 var raisedHeight: Float?=null
-                repeat(18) { frame ->
+                repeat(44) { frame ->
                     if(!lease.valid(token,ControlOwner.AUTONOMY)) return@launch
                     val hand=visibleHand() ?: return@launch
                     faceAt(Mood.CURIOUS,(hand.x-0.5f)*2,1.1f,150)
                     robot.setHead(((0.5f-hand.y)*0.7f+0.15f).coerceIn(-0.2f,0.6f))
-                    if(frame==2) robot.setLift(if(hand.gesture==HandGesture.FIST) 58f else 50f)
+                    if(frame==2) robot.setLift(if(hand.gesture==HandGesture.FIST) 58f else 76f)
+                    if(hand.gesture==HandGesture.OPEN_PALM && frame==14) robot.setLift(82f)
+                    if(frame==20) robot.setLift(RobotMotion.MIN_LIFT)
                     if(hand.gesture==HandGesture.FIST && frame in 3..7 && !bumped) {
                         val height=robot.telemetry?.liftHeight
                         if(height!=null && kotlin.math.abs(height-58f)<3) raisedHeight=height
@@ -979,7 +997,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         }
                     }
                     if(frame==8) robot.setLift(32f)
-                    if(movement && robot.cameraFresh && robot.detection.navigationReady && frame<10 && kotlin.math.abs(hand.x-0.5f)>0.18f) robot.drive(0,if(hand.x>0.5f) -1 else 1,28f)
+                    followSocialTarget(hand.x,hand.span,if(hand.gesture==HandGesture.FIST) 0f else .23f,hand.at)
                     delay(120)
                 }
                 expression=Mood.HAPPY;robot.express(expression)

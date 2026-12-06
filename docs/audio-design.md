@@ -49,3 +49,7 @@ The library now has 41 intents including an independently synthesized Fire Truck
 
 
 The current source also varies yawn, sigh, giggle, laugh and snore durations across the measured reference-family ranges, with independently synthesized syllable articulation. This changes neither the preserved song arrangements nor the native companding formula. The same reaction clock now drives backpack-light cues through the documented five-color 0x98 packet, and restores charger/status lighting after a reaction or cancellation. These new variants and lights remain uncompiled and unobserved on hardware.
+
+## 0.3.25 reference dynamics
+
+Using the media IDs in English(US)/Cozmo.txt, the decoded local WAVs were divided into twelve equal time windows per clip. Each window RMS was divided by the loudest window of that clip. Taking the median per window across each family gave the envelopes in RobotVocals.kt (3 yawns, 6 sighs, 29 giggles, 10 laughs, 36 snores). Workshop applies smoothly interpolated, bounded gain to its own synthesized voices. Wake uses the yawn family as a design choice. This comparison measures loudness over time. Timbre and physical speaker reproduction remain listening checks.

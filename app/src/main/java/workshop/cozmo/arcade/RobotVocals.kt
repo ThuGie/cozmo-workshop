@@ -177,6 +177,7 @@ internal fun vocalize(intent: VoiceIntent, seed: Int): List<ByteArray> {
         val breath = (random.nextDouble() * 2 - 1) * intent.breath
         (tanh((voice * 0.5 + breath) * envelope) * 17000).toInt()
     }
+    if(intent==VoiceIntent.SNORE) shapeReferenceDynamics(pcm,intent)
     return packLeveledSpeech(pcm,targetRms=6500.0,raiseOnly=false)
 }
 
@@ -250,5 +251,29 @@ private fun socialVocal(intent: VoiceIntent,random: Random): List<ByteArray> {
         val fade=minOf(1.0,t/.015,(duration-t)/.035)
         (tanh(1.7*(low+.8*mid+.18*air*noise))*19000*fade).toInt()
     }
+    shapeReferenceDynamics(samples,intent)
     return packLeveledSpeech(samples,targetRms=5500.0,raiseOnly=false)
+}
+
+/** Median RMS over twelve equal time windows of each reference family. */
+private fun shapeReferenceDynamics(samples: IntArray,intent: VoiceIntent) {
+    val levels=when(intent) {
+        VoiceIntent.WAKE,VoiceIntent.YAWN -> doubleArrayOf(.71,1.0,.69,.45,.37,.19,.68,.95,.69,.37,.08,0.0)
+        VoiceIntent.GIGGLE -> doubleArrayOf(.86,.89,.75,.77,.72,.64,.53,.59,.48,.42,.04,0.0)
+        VoiceIntent.LAUGH -> doubleArrayOf(.98,.76,.70,.62,.73,.55,.71,.63,.38,.20,.03,0.0)
+        VoiceIntent.SIGH -> doubleArrayOf(.30,.87,.98,.89,.83,.80,.82,.80,.50,.26,0.0,0.0)
+        VoiceIntent.SNORE -> doubleArrayOf(.32,.81,.96,.88,.88,.85,.83,.77,.59,.32,.05,0.0)
+        else -> return
+    }
+    val power=DoubleArray(levels.size)
+    for(i in samples.indices) power[i*levels.size/samples.size]+=samples[i].toDouble()*samples[i]
+    val peak=power.max()
+    if(peak<=0) return
+    val gains=DoubleArray(levels.size) { i -> (levels[i]/sqrt((power[i]/peak).coerceAtLeast(.01))).coerceAtMost(3.0) }
+    for(i in samples.indices) {
+        val index=(i.toDouble()*levels.size/samples.size-.5).coerceIn(0.0,levels.lastIndex.toDouble())
+        val left=index.toInt()
+        val right=minOf(left+1,levels.lastIndex)
+        samples[i]=(samples[i]*(gains[left]+(gains[right]-gains[left])*(index-left))).toInt()
+    }
 }

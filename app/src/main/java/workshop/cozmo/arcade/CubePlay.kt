@@ -37,6 +37,10 @@ internal class CubePlayMemory {
             }
         }
         return candidates.filter { (choice,_) -> now>=(attempts[choice]?.retryAfter ?: 0L) }
-            .maxByOrNull { (choice,score) -> score-(if(choice==previous) 12 else 0) }?.first
+            .maxByOrNull { (choice,score) ->
+                val lastTrick=attempts.filterKeys { it.trick==choice.trick }.values.maxOfOrNull { it.at }
+                val repeatPenalty=lastTrick?.let { (1.0-(now-it)/180000.0).coerceIn(0.0,1.0)*18 } ?: 0.0
+                score-repeatPenalty-(if(choice==previous) 12 else 0)
+            }?.first
     }
 }

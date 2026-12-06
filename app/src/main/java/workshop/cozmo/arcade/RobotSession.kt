@@ -384,12 +384,12 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 val world = WorldSnapshot(SystemClock.elapsedRealtime(), robot.connected, observedAt,
                     state?.pickedUp == true, state?.unsafe == true, state?.charging == true,
                     state?.onCharger == true, detection?.faces ?: 0, detection?.familiar?.firstOrNull(),
-                    robot.cubeIds.size, (robot.tap?.second ?: 0) / 1_000_000, robot.cubeVision?.poses?.any { now - it.at in 0..499 } == true, emotions.social, emotions.excitement, detection?.hands?.isNotEmpty() == true && now-lastHandReaction > 8000,
+                    robot.cubeIds.size, (robot.tap?.second ?: 0) / 1_000_000, robot.cubeVision?.poses?.any { it.reliable && now - it.at in 0..499 } == true, emotions.social, emotions.excitement, detection?.hands?.isNotEmpty() == true && now-lastHandReaction > 8000,
                     robot.cubeVision?.visibleMarkers?.any { now-it.at in 0..599 } == true &&
                         (robot.cubeVision?.unknownVisible ?: 0)>0 && robot.cubeIds.any { id ->
                             robot.cubeVision?.poses.orEmpty().none { it.cubeId==id && now-it.at in 0..499 }
                         },
-                    state?.let { worldModel.nearest(it,now,robot.cubeIds)!=null } == true, heldCubeId!=null,now-lastSocialAt>60000,pet?.kind?.takeIf { it!=lastPetReacted },movingCube=robot.cubeMovements.values.any { it.moving && now-it.at in 0..500 && freshCube(it.objectId)!=null },nearbyMotion=detection?.nearbyMotion!=null,navigationReady=robot.cameraFresh && detection?.let { it.fresh && it.navigationReady }==true,
+                    state?.let { worldModel.nearestSearchHint(it,now,robot.cubeIds)!=null } == true, heldCubeId!=null,now-lastSocialAt>60000,pet?.kind?.takeIf { it!=lastPetReacted },movingCube=robot.cubeMovements.values.any { it.moving && now-it.at in 0..500 && freshCube(it.objectId)!=null },nearbyMotion=detection?.nearbyMotion!=null,navigationReady=robot.cameraFresh && detection?.let { it.fresh && it.navigationReady }==true,
                     cubeSearchReady=state?.let { worldModel.cubeSearchHeadings(it,now,1).isNotEmpty() }==true)
                 if(state!=null && world.fresh) {
                     home.observe(state,worldModel,now)
@@ -606,6 +606,17 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         emotions.calm<-.45f -> Mood.SURPRISED
         else -> Mood.CURIOUS
     }
+    private fun startVisibleTrick(): Boolean {
+        val now=SystemClock.elapsedRealtime()
+        if(!autonomous || !movement || needs.energy<=3.1f || needs.tune<=3.1f ||
+            !policy.available(Behavior.CUBE_PLAY,now)) return false
+        val choice=cubePlay.choose(robot.cubeVision?.poses.orEmpty(),now,emotions.confidence) ?: return false
+        robot.stop()
+        policy.defer(Behavior.CUBE_PLAY,now+Behavior.CUBE_PLAY.cooldown)
+        trace("Starting ${choice.trick.title} with observed cube ${choice.target}")
+        cubeTrick(choice.trick,false,choice.target)
+        return true
+    }
     private fun play(behavior: Behavior) {
         runningBehavior=behavior
         if(behavior==Behavior.REST && movement && returnHomeToRest && (home.available(worldModel) || home.visuallyCalibrated) &&
@@ -749,8 +760,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     describeActivity("Found my cube · getting ready to play")
                     freeplaySound(VoiceIntent.DELIGHT,Mood.HAPPY)
                     emotions.event("FoundObservedObject")
+                    if(startVisibleTrick()) return@launch
                     policy.reconsider(Behavior.CUBE)
-                    policy.reconsider(Behavior.CUBE_PLAY)
                 } else {
                     policy.defer(Behavior.SEEK_CUBE,SystemClock.elapsedRealtime()+20000)
                     policy.reconsider(Behavior.EXPLORE)
@@ -766,8 +777,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 if(heldCubeId==null && (robot.telemetry?.liftHeight ?: 32f)>40f) {
                     check(liftTo(RobotMotion.MIN_LIFT)) { "Couldn't lower the empty lift before exploring" }
                 }
-                check(headTo(-.36f)) { "Couldn't look down at the floor before exploring" }
-                delay(180)
+                robot.setHead(-.06f)
                 if(!robot.cameraFresh || !robot.detection.fresh || robot.cameraCalibration==null || !robot.detection.navigationReady) {
                     robot.stop()
                     detail="Waiting for a fresh camera view"
@@ -781,17 +791,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     policy.defer(Behavior.EXPLORE,SystemClock.elapsedRealtime()+5000)
                     return@launch
                 }
-                if(worldModel.runway(robot.telemetry ?: return@launch,SystemClock.elapsedRealtime())<90) {
-                    activity="Surveying the floor"
-                    describeActivity("Looking down and up to measure the floor before moving")
-                    surveyFloor()
-                }
-                check(headTo(-.06f)) { "Couldn't look ahead before exploring" }
                 val origin=robot.telemetry ?: return@launch
                 val end=SystemClock.elapsedRealtime()+12000
-                var scouting=0.0
                 var voicedProgress=0f
-                var previousScout=origin.x to origin.y
                 var previousX=origin.x;var previousY=origin.y
                 var progressAt=SystemClock.elapsedRealtime()
                 if(leg==0) { expression=Mood.CURIOUS;faceAt(Mood.CURIOUS,0f,1.15f,800) }
@@ -807,6 +809,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         }
                         worldModel.observeObstacles(seen.obstacles,SystemClock.elapsedRealtime())
                         worldModel.observeGround(seen.ground,SystemClock.elapsedRealtime())
+                        if(startVisibleTrick()) return@launch
                         if(seen.depth?.nearbyMm!=null) {
                             worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
                             trace("AI obstacle estimate blocked this route: ${seen.depth.nearbyMm.toInt()} mm; ${seen.depth.anchors} visual scale anchors")
@@ -819,14 +822,6 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                             trace("Route blocked: ${worldModel.pathBlockReason}")
                             freeplaySound(if(leg%2==0) VoiceIntent.CONFUSED else VoiceIntent.SIGH)
                             break
-                        }
-                        val now=SystemClock.elapsedRealtime()
-                        if(needs.energy>21 && needs.tune>27 && policy.available(Behavior.CUBE_PLAY,now) &&
-                            cubePlay.choose(robot.cubeVision?.poses.orEmpty(),now,emotions.confidence)!=null) {
-                            robot.stop()
-                            detail="Found a cube while exploring; stopping to play"
-                            trace(detail)
-                            return@launch
                         }
                         // Raw quadrilaterals have no object identity or distance. Only measured
                         // cube poses and the obstacle map above can veto this route.
@@ -845,28 +840,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                             trace("No observed forward progress; choosing a different route next time")
                             break
                         }
-                        val runway=worldModel.runway(state,SystemClock.elapsedRealtime())
-                        if(runway<65) {
-                            val travelled=kotlin.math.hypot((state.x-previousScout.first).toDouble(),(state.y-previousScout.second).toDouble())
-                            scouting+=travelled;previousScout=state.x to state.y
-                            if(worldModel.pathBlocked(state,SystemClock.elapsedRealtime(),140.0)) {
-                                worldModel.traversalFailed(state,SystemClock.elapsedRealtime());break
-                            }
-                            if(scouting>=300) {
-                                robot.stop();activity="Surveying the floor"
-                                surveyFloor();check(headTo(-.06f));scouting=0.0
-                                robot.telemetry?.let { previousScout=it.x to it.y }
-                                continue
-                            }
-                            activity="Exploring new ground"
-                            detail="Watching the camera and cliff sensor as I explore"
-                            robot.driveVelocity(if(needs.energy<25 || needs.tune<15 || seen.depth?.caution==true) 40f else 80f,0f);delay(65)
-                            continue
-                        }
-                        previousScout=state.x to state.y
                         activity=Behavior.EXPLORE.title
-                        detail="Following observed floor: ${runway.toInt()} mm visible ahead"
-                        val speed=if(needs.energy<25 || needs.tune<15 || seen.depth?.caution==true) 40f else ((runway-40)/.55).toFloat().coerceIn(45f,RobotMotion.MAX_WHEEL_MMPS)
+                        detail="Exploring with cliff and obstacle detection"
+                        val speed=if(needs.energy<25 || needs.tune<15 || seen.depth?.caution==true) 40f else 105f
                         robot.drive(1,0,speed);delay(70)
                     }
                 } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
@@ -947,7 +923,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         val yaw=if(kotlin.math.abs(offset)>.08f) (-offset*3.4f).coerceIn(-1.35f,1.35f) else 0f
         val forward=if(size in .035f..standOff && kotlin.math.abs(offset)<.20f &&
             vision.depth?.nearbyMm==null && vision.depth?.caution!=true &&
-            worldModel.runway(state,now)>=90 && !worldModel.pathBlocked(state,now,120.0)) {
+            !worldModel.pathBlocked(state,now,120.0)) {
             ((standOff-size)*420f).coerceIn(0f,65f)
         } else 0f
         if(forward==0f && yaw==0f) robot.stop() else robot.driveVelocity(forward,yaw)

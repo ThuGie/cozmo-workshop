@@ -24,6 +24,7 @@ internal class CubePlayMemory {
             add(CubeTrick.CARRY,cube.cubeId,32-proximity)
             add(CubeTrick.ROLL,cube.cubeId,35-proximity)
             add(CubeTrick.WORKOUT,cube.cubeId,25-proximity)
+            add(CubeTrick.WHEELIE,cube.cubeId,28-proximity)
             if(confidence>=0 && ground.any { (other,q) -> other.cubeId!=cube.cubeId && hypot(point.forward-q.forward,point.right-q.right) in 70.0..400.0 })
                 add(CubeTrick.STACK,cube.cubeId,34.0+confidence*10.0-proximity)
             val top=observed.any { (other,q) -> other.cubeId!=cube.cubeId && q.height-point.height>25 && hypot(point.forward-q.forward,point.right-q.right)<30 }

@@ -50,11 +50,11 @@ internal class BehaviorPolicy {
             if (world.hand) candidates += Behavior.HAND to 110
             if (world.faces > 0) candidates += Behavior.GREET to (70 + (world.social*10).toInt())
             if (world.tapAt > lastTap && world.now - world.tapAt in 0..1000) candidates += Behavior.TAP to 95
-            if(world.cubes>0 && !world.trackedCube && world.cubeSearchReady && moving && needs.energy>21 && needs.tune>27)
+            if(world.cubes>0 && !world.trackedCube && (world.cubeSearchReady || world.rememberedCube) && moving && needs.energy>3.1 && needs.tune>3.1)
                 candidates += Behavior.SEEK_CUBE to if(world.rememberedCube) 69 else 68
             if(world.movingCube && world.trackedCube && moving && needs.energy>25 && needs.tune>27) candidates += Behavior.POUNCE to 57
             if (world.trackedCube) candidates += Behavior.CUBE to 35
-            if (world.trackedCube && moving && needs.energy > 21 && needs.tune > 27) candidates += Behavior.CUBE_PLAY to (48 + (world.excitement*10).toInt())
+            if (world.trackedCube && moving && needs.energy > 3.1 && needs.tune > 3.1) candidates += Behavior.CUBE_PLAY to (48 + (world.excitement*10).toInt())
             if(world.bored && needs.energy>25) candidates += Behavior.BORED to 26
             if (needs.energy>25) candidates += Behavior.STRETCH to 28
             if (needs.play > 50 && needs.energy > 40) candidates += Behavior.SONG to 21

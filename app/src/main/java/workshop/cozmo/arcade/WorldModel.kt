@@ -284,10 +284,13 @@ internal class LocalWorld {
     // Bearings for looking only. Movement invalidates a cube's metric landmark,
     // but does not erase where to start visual reacquisition.
     private val searchHints=mutableMapOf<Int,RememberedCube>()
-    fun searchHint(id: Int,now: Long)=remembered(id,now) ?: searchHints[id]?.takeIf { now-it.seenAt in 0..60000 }
+    private val missedViews=mutableMapOf<Int,Long>()
+    fun missedCubeView(id: Int,now: Long) { missedViews[id]=now }
+    fun searchHint(id: Int,now: Long)=positions[id]?.takeIf { it.confidence>=.8 && it.seenAt<=now } ?: searchHints[id]?.takeIf { now-it.seenAt in 0..60000 }
     fun nearestSearchHint(robot: Telemetry,now: Long,ids: List<Int>): RememberedCube? {
         val origin=robotPosition(robot)
-        return ids.mapNotNull { searchHint(it,now) }.minByOrNull { hypot(it.x-origin.x,it.y-origin.y) }
+        return ids.filter { id -> missedViews[id]?.let { now-it<20000 }!=true }
+            .mapNotNull { searchHint(it,now) }.minByOrNull { hypot(it.x-origin.x,it.y-origin.y) }
     }
     private var explorationGoal: MapPoint?=null
     private var explorationGoalAt=0L
@@ -298,7 +301,7 @@ internal class LocalWorld {
         failedTraversals.addLast(FailedTraversal(robot.x,robot.y,robot.heading,now))
         while(failedTraversals.size>16) failedTraversals.removeFirst()
     }
-    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();searchViews.clear();visited.clear();failedTraversals.clear();movedAt.clear();searchHints.clear();cliffEdges.clear();explorationGoal=null;lastVisited=null }
+    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();searchViews.clear();visited.clear();failedTraversals.clear();movedAt.clear();searchHints.clear();missedViews.clear();cliffEdges.clear();explorationGoal=null;lastVisited=null }
     fun forget(id: Int, observedAt: Long? = null) {
         positions.remove(id)?.let { searchHints[id]=it }
         if(observedAt!=null) movedAt[id]=observedAt
@@ -329,9 +332,10 @@ internal class LocalWorld {
             }
         }
         for((pose,point) in raw) {
+            missedViews.remove(pose.cubeId)
             val observed=correction.point(point.x,point.y)
             val known=positions[pose.cubeId]
-            positions[pose.cubeId]=if(known==null || now-known.anchoredAt>45000) {
+            positions[pose.cubeId]=if(known==null || known.confidence<.8 || now-known.anchoredAt>45000) {
                 RememberedCube(pose.cubeId,observed.x,observed.y,pose.at,pose.confidence)
             } else {
                 val error=hypot(observed.x-known.x,observed.y-known.y)

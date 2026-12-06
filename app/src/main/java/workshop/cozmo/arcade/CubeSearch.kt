@@ -62,13 +62,37 @@ internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs:
     try {
         if((robot.telemetry?.liftHeight ?: 32f)>40f) check(liftTo(RobotMotion.MIN_LIFT)) { "Couldn't clear the lift from the camera view" }
         val initial=robot.telemetry ?: return null
-        val remembered=preferredId?.let { navigationWorld.searchHint(it,SystemClock.elapsedRealtime()) }
-            ?: navigationWorld.nearestSearchHint(initial,SystemClock.elapsedRealtime(),robot.cubeIds)
+        val now=SystemClock.elapsedRealtime()
+        val remembered=if(preferredId!=null) navigationWorld.searchHint(preferredId,now)
+            else navigationWorld.nearestSearchHint(initial,now,robot.cubeIds)
         if(remembered!=null) {
             describeActivity("Checking where I last saw a cube")
             face(navigationWorld.headingTo(initial,remembered))
             found()?.let { return it }
             look(-.12f)?.let { return it }
+            // Return toward the last sighting while watching for a new marker.
+            // A remembered position alone can never authorize fork engagement.
+            val approachEnd=minOf(deadline,SystemClock.elapsedRealtime()+3500)
+            try {
+                while(SystemClock.elapsedRealtime()<approachEnd) {
+                    checkSearch()
+                    found()?.let { return it }
+                    val state=robot.telemetry ?: break
+                    val t=SystemClock.elapsedRealtime()
+                    if(navigationWorld.searchHint(remembered.id,t)!=remembered) break
+                    val here=navigationWorld.robotPosition(state)
+                    val distance=hypot(remembered.x-here.x,remembered.y-here.y)
+                    val error=navigationWorld.headingTo(state,remembered)-state.heading
+                    val yaw=atan2(sin(error),cos(error))
+                    val vision=robot.detection
+                    if(distance<185 || abs(yaw)>.25 || !vision.fresh || !vision.navigationReady ||
+                        vision.depth?.nearbyMm!=null || navigationWorld.pathBlocked(state,t,120.0)) break
+                    robot.driveVelocity(if(vision.depth?.caution==true) 35f else 70f,(yaw*2).toFloat())
+                    delay(65)
+                }
+            } finally { if(owns(token,owner)) robot.stop() }
+            found()?.let { return it }
+            navigationWorld.missedCubeView(remembered.id,SystemClock.elapsedRealtime())
         }
         val state=robot.telemetry ?: return null
         val headings=navigationWorld.cubeSearchHeadings(state,SystemClock.elapsedRealtime())

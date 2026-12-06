@@ -104,7 +104,6 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
     try {
     check(heldCubeId==null || trick in setOf(CubeTrick.PICKUP,CubeTrick.CARRY,CubeTrick.PLACE,CubeTrick.WORKOUT,CubeTrick.STACK,CubeTrick.PYRAMID)) { "Put down the carried cube first" }
     check(headTo(-0.15f)) { "Head position unavailable" }
-    val before=freshCube(first)
     suspend fun pickup(id: Int=first) {
         if(heldCubeId==id) return
         reacquireCube(id)
@@ -244,8 +243,7 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
                 val now=SystemClock.elapsedRealtime()
                 if(!robot.cameraFresh || !robot.detection.fresh || !robot.detection.navigationReady ||
                     robot.detection.depth?.nearbyMm!=null || robot.detection.depth?.caution==true ||
-                    navigationWorld.pathBlocked(state,now,100.0,target=freshCube(first)) ||
-                    navigationWorld.runway(state,now)<75) break
+                    navigationWorld.pathBlocked(state,now,100.0,target=freshCube(first))) break
                 driveDistance(25f)
                 walked+=25
                 check(freshCube(first)!=null) { "Carried cube no longer visible" }
@@ -266,14 +264,16 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
             emotions.event("StrongWorkoutCompleted")
         }
         CubeTrick.ROLL -> {
-            check(liftTo(32f));approachCube(first,75.0);driveDistance(18f)
+            check(liftTo(32f));approachCube(first,75.0)
+            val before=cubeAfter(first,SystemClock.elapsedRealtime()) ?: error("No aligned cube face before roll")
             val rollStarted=SystemClock.elapsedRealtime()
+            driveDistance(18f)
             check(liftTo(90f));delay(450)
-            val after=freshCube(first) ?: error("Cube roll not visually confirmed")
-            check(before?.markerFace!=null && after.markerFace!=null && before.markerFace!=after.markerFace &&
+            check(liftTo(32f))
+            val after=cubeAfter(first,SystemClock.elapsedRealtime(),1800) ?: error("Cube roll not visually confirmed")
+            check(before.markerFace!=null && after.markerFace!=null && before.markerFace!=after.markerFace &&
                 after.at>rollStarted && after.robotPoint(center=true)?.height?.let { it in 8.0..38.0 }==true &&
                 robot.lastCubeMovement(first)?.let { it.at>=rollStarted }==true) { "A different cube face and floor placement were not confirmed after the roll" }
-            liftTo(32f)
         }
         CubeTrick.KNOCK -> {
             val base=freshCube(first)?.robotPoint(center=true) ?: error("Stack base not visible")

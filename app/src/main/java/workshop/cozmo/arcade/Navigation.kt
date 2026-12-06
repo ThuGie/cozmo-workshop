@@ -112,7 +112,7 @@ internal suspend fun RobotSession.stageForCube(id: Int) {
                 targetMovement=movement
             }
             val initial=state()
-            val route=planObservedRoute(goal.first,clearance)
+            val route=navigationWorld.route(navigationWorld.robotPosition(initial),goal.first,SystemClock.elapsedRealtime(),clearance)
                 ?: error("No route around the observed objects")
             describeActivity(if(attempt==0) "Approaching the cube around observed objects" else "Choosing another route to the cube")
             var replan=false

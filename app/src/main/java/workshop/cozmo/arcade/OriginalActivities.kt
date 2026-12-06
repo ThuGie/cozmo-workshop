@@ -126,6 +126,9 @@ private suspend fun RobotSession.quickTap(friend: Boolean) = coroutineScope {
 private suspend fun RobotSession.keepaway() {
     var human=0;var cozmo=0
     val config=originalRules.keepaway
+    val reach=config.getDouble("CubeDistanceBetween_mm")
+    val tooClose=config.getDouble("CubeDistanceTooClose_mm")
+    val angleTolerance=Math.toRadians(config.getDouble("CubeFacingAngleTolerance_deg"))
     var pounceChance=config.getDouble("BasePounceChance")
     var lastScored=SystemClock.elapsedRealtime()
     val cube=robot.cubeIds.first()
@@ -133,7 +136,7 @@ private suspend fun RobotSession.keepaway() {
     check(headTo(-.12f)) { "Couldn't look toward the playing cube" }
     if(freshCube(cube)==null) check(searchForCube(cube)!=null) { "Couldn't find the playing cube after looking around" }
     describeActivity("Finding a playing position beside the cube")
-    approachCube(cube,110.0)
+    approachCube(cube,reach)
     describeActivity("Bring cube 1 close, then pull it away when Cozmo pounces. Keep fingers clear.")
     while(human<config.getInt("MaxScorePerRound") && cozmo<config.getInt("MaxScorePerRound")) {
         check(SystemClock.elapsedRealtime()-lastScored<120000) { "Keepaway paused: no confirmed catch or withdrawal for two minutes" }
@@ -146,7 +149,7 @@ private suspend fun RobotSession.keepaway() {
         check(waitUntil(20000) {
             val pose=freshCube(cube)
             val point=pose?.robotPoint()
-            if(pose==null || point==null || point.forward !in 65.0..160.0 || abs(point.right)>35) {
+            if(pose==null || point==null || point.forward !in tooClose..(reach+20) || abs(kotlin.math.atan2(point.right,point.forward))>angleTolerance) {
                 samples=0;readyAt=0
             } else if(pose.at!=measuredAt) {
                 measuredAt=pose.at
@@ -168,7 +171,7 @@ private suspend fun RobotSession.keepaway() {
         var escapedEarly=false
         while(SystemClock.elapsedRealtime()<anticipationEnd) {
             val point=freshCube(cube)?.robotPoint()
-            if(point==null || point.forward !in 60.0..175.0 || abs(point.right)>40) { escapedEarly=true;break }
+            if(point==null || point.forward !in tooClose..(reach+30) || abs(point.right)>25) { escapedEarly=true;break }
             delay(65)
         }
         if(escapedEarly) {

@@ -1084,6 +1084,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         activity="Backing away from an edge";detail="Returning along the path I just drove"
         trace("Cliff: cancelled previous motion; bounded reverse recovery requested")
         robot.enableControl(true)
+        vocal(VoiceIntent.FEAR,Mood.SURPRISED)
         reaction=scope.launch {
             var recovered=false
             try {

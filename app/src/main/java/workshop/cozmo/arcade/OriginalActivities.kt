@@ -391,7 +391,7 @@ internal fun RobotSession.fistBump() = runActivity("Fist bump", 1) {
     vocal(VoiceIntent.LAUGH,Mood.HAPPY); care.apply("FistBump")
     liftTo(32f); describeActivity("Fist bump!")
 }
-internal fun RobotSession.peekaboo() = runActivity("Peekaboo", 1) {
+internal fun RobotSession.peekaboo(sparked: Boolean=true) = runActivity("Peekaboo", if(sparked) 1 else 0) {
     suspend fun seeFace(present: Boolean, duration: Long): Boolean {
         var first=0L;var previous=0L;var samples=0
         return waitUntil(12000) {
@@ -415,12 +415,13 @@ internal fun RobotSession.peekaboo() = runActivity("Peekaboo", 1) {
     performReaction(Reactions.curious)
     describeActivity("Come back into view!")
     check(seeFace(true,200)) { "Couldn't see your face again." }
-    vocal(VoiceIntent.SURPRISE,Mood.SURPRISED); care.apply("PeekAboo")
+    vocal(VoiceIntent.SURPRISE,Mood.SURPRISED); care.apply("PeekAboo",freeplay=!sparked)
     describeActivity("Peekaboo! I see you.")
 }
 
-internal fun RobotSession.guardDog() = runActivity("Guard dog", 1) {
-    val id=robot.cubeIds.firstOrNull() ?: error("Connect a cube")
+internal fun RobotSession.guardDog(sparked: Boolean=true) = runActivity("Guard dog", if(sparked) 1 else 0) {
+    val id=robot.cubeIds.mapNotNull { freshCube(it) }.minByOrNull { it.forwardMm }?.cubeId
+        ?: robot.cubeIds.firstOrNull() ?: error("Connect a cube")
     check(headTo(-.15f)) { "Couldn't look for the guarding cube" }
     if(freshCube(id)==null) check(searchForCube(id)!=null) { "Couldn't locate the guarding cube" }
     check(liftTo(55f)) { "Couldn't prepare to guard the cube" }
@@ -434,13 +435,13 @@ internal fun RobotSession.guardDog() = runActivity("Guard dog", 1) {
     val tapped=robot.tap?.second ?: 0
     val started=SystemClock.elapsedRealtime()
     robot.setLift(32f)
-    val caught=waitUntil(700) { robot.firstTapAfter(tapped,setOf(0))!=null }
+    val caught=waitUntil(700) { robot.firstTapAfter(tapped,setOf(robot.cubeIds.indexOf(id)))!=null }
     if(!caught) check(waitUntil(1800) {
         val pose=freshCube(id)?.takeIf { it.at>started }
         val current=pose?.let { navigationWorld.cubeCenter(it) }
         guarded!=null && current!=null && kotlin.math.hypot(current.x-guarded.x,current.y-guarded.y)>25
     }) { "No confirmed catch or cube withdrawal; this attempt wasn't scored" }
-    care.apply(if(caught) "GuardDogWin" else "GuardDogLose")
+    care.apply(if(caught) "GuardDogWin" else "GuardDogLose",freeplay=!sparked)
     result(!caught);describeActivity(if(caught) "Cozmo caught the cube!" else "You got away with it!")
 }
 internal fun RobotSession.bouncer() = runActivity("Bouncer", 1) {

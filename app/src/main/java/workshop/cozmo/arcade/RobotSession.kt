@@ -318,6 +318,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                             resumeAfterPlacement=false
                             trace("Placed upright with fresh camera and sensors; starting a new Freeplay activity")
                             resume(movement)
+                            policy.placed()
                         }
                     }
                 }
@@ -627,6 +628,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         if (behavior == Behavior.PLACE_CUBE) { cubeTrick(CubeTrick.PLACE,false);return }
         if (behavior == Behavior.IDENTIFY) { identifyCubes(); return }
         if(behavior==Behavior.PET) { reactToPet();return }
+        if(behavior==Behavior.PEEKABOO) { peekaboo(false);return }
+        if(behavior==Behavior.GUARD) { guardDog(false);return }
         if (behavior == Behavior.HAND) { reactToHand(); return }
         if(behavior==Behavior.CUBE_PLAY) {
             val choice=cubePlay.choose(robot.cubeVision?.poses.orEmpty(),SystemClock.elapsedRealtime(),emotions.confidence)
@@ -681,6 +684,13 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 Behavior.BORED->performReaction(Reactions.bored)
                 Behavior.REST->performReaction(Reactions.rest)
                 Behavior.CHARGE->vocal(VoiceIntent.CHARGING,mood,interrupt=false)
+                Behavior.TAP->{
+                    robot.tap?.first?.let { lookAtCube(it) }
+                    vocal(VoiceIntent.GIGGLE,Mood.HAPPY)
+                    robot.setLift(62f)
+                    delay(380)
+                    if(lease.valid(token,ControlOwner.AUTONOMY)) robot.setLift(RobotMotion.MIN_LIFT)
+                }
                 else->Unit
             }
             if (behavior == Behavior.GREET && !prefs.getBoolean("muted", false)) {
@@ -786,7 +796,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     return@launch
                 }
                 val initial=robot.telemetry ?: return@launch
-                if(!turnToward(worldModel.explorationHeading(initial,SystemClock.elapsedRealtime()),token)) {
+                var heading=worldModel.explorationHeading(initial,SystemClock.elapsedRealtime())
+                val initialError=kotlin.math.atan2(kotlin.math.sin(heading-initial.heading),kotlin.math.cos(heading-initial.heading))
+                if(kotlin.math.abs(initialError)>.65 && !turnToward(heading,token)) {
                     trace("Exploration turn did not reach its heading")
                     policy.defer(Behavior.EXPLORE,SystemClock.elapsedRealtime()+5000)
                     return@launch
@@ -794,6 +806,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 val origin=robot.telemetry ?: return@launch
                 val end=SystemClock.elapsedRealtime()+12000
                 var voicedProgress=0f
+                var glanceUntil=0L
+                var steerAt=0L
                 var previousX=origin.x;var previousY=origin.y
                 var progressAt=SystemClock.elapsedRealtime()
                 if(leg==0) { expression=Mood.CURIOUS;faceAt(Mood.CURIOUS,0f,1.15f,800) }
@@ -829,7 +843,14 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         if(distanceFromStart>900f) break
                         if(distanceFromStart-voicedProgress>=180f) {
                             voicedProgress=distanceFromStart
+                            val glance=if((voicedProgress/180).toInt()%2==1) .13f else .04f
+                            robot.setHead(glance)
+                            glanceUntil=SystemClock.elapsedRealtime()+500
                             freeplaySound(if(leg%2==0) VoiceIntent.GIGGLE else VoiceIntent.DELIGHT,Mood.HAPPY)
+                        }
+                        if(glanceUntil!=0L && SystemClock.elapsedRealtime()>=glanceUntil) {
+                            robot.setHead(-.06f)
+                            glanceUntil=0L
                         }
                         if(kotlin.math.hypot(state.x-previousX,state.y-previousY)>3f) {
                             previousX=state.x;previousY=state.y;progressAt=SystemClock.elapsedRealtime()
@@ -842,8 +863,23 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         }
                         activity=Behavior.EXPLORE.title
                         detail="Exploring with cliff and obstacle detection"
-                        val speed=if(needs.energy<25 || needs.tune<15 || seen.depth?.caution==true) 40f else 105f
-                        robot.drive(1,0,speed);delay(70)
+                        val now=SystemClock.elapsedRealtime()
+                        if(now>=steerAt) {
+                            heading=worldModel.explorationHeading(state,now)
+                            steerAt=now+450
+                        }
+                        val error=kotlin.math.atan2(kotlin.math.sin(heading-state.heading),kotlin.math.cos(heading-state.heading))
+                        if(kotlin.math.abs(error)>.85) {
+                            robot.stop()
+                            if(!turnToward(heading,token)) break
+                            progressAt=SystemClock.elapsedRealtime()
+                            continue
+                        }
+                        val cruise=if(needs.energy<25 || needs.tune<15 || seen.depth?.caution==true) 40f
+                            else (105f+25f*emotions.excitement.coerceIn(0f,1f))
+                        val speed=cruise*(1-.65*kotlin.math.abs(error)).toFloat()
+                        robot.driveVelocity(speed,(error*1.9).toFloat().coerceIn(-1.25f,1.25f))
+                        delay(65)
                     }
                 } finally { if(lease.valid(token,ControlOwner.AUTONOMY)) robot.stop() }
                 robot.telemetry?.let {

@@ -60,6 +60,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
     private var directedGaze: Float?=null
     private var directedOpenness=1f
     private var directedUntil=0L
+    private var lastFreeplaySound=0L
+    private val freeplaySoundTimes=mutableMapOf<VoiceIntent,Long>()
     private var lastEye = 0L
     private var eyeGaze=0f
     private var lastOrientation = "upright"
@@ -645,9 +647,11 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 check(headTo(-.1f)) { "Head did not return after stretching" }
             }
             if (behavior == Behavior.SEEK_CUBE && movement) {
+                freeplaySound(VoiceIntent.CURIOUS)
                 val cube=searchForCube()
                 if(cube!=null) {
                     describeActivity("Found my cube · getting ready to play")
+                    freeplaySound(VoiceIntent.DELIGHT,Mood.HAPPY)
                     emotions.event("FoundObservedObject")
                     policy.reconsider(Behavior.CUBE)
                     policy.reconsider(Behavior.CUBE_PLAY)
@@ -660,7 +664,8 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             if (behavior == Behavior.EXPLORE && movement) {
                 // Continue through bounded route changes rather than returning to
                 // idle selection after every short scout or blocked heading.
-                repeat(3) { leg ->
+                freeplaySound(VoiceIntent.ANTICIPATION)
+                repeat(4) { leg ->
                 if(!lease.valid(token,ControlOwner.AUTONOMY) || !robot.telemetryFresh || robot.telemetry?.blocked!=false) return@launch
                 if(heldCubeId==null && (robot.telemetry?.liftHeight ?: 32f)>40f) {
                     check(liftTo(RobotMotion.MIN_LIFT)) { "Couldn't lower the empty lift before exploring" }
@@ -686,8 +691,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     surveyFloor()
                 }
                 val origin=robot.telemetry ?: return@launch
-                val end=SystemClock.elapsedRealtime()+8000
+                val end=SystemClock.elapsedRealtime()+12000
                 var scouting=0.0
+                var voicedProgress=0f
                 var previousScout=origin.x to origin.y
                 var previousX=origin.x;var previousY=origin.y
                 var progressAt=SystemClock.elapsedRealtime()
@@ -707,6 +713,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         if(worldModel.pathBlocked(state,SystemClock.elapsedRealtime())) {
                             worldModel.traversalFailed(state,SystemClock.elapsedRealtime())
                             trace("Route blocked: ${worldModel.pathBlockReason}")
+                            freeplaySound(if(leg%2==0) VoiceIntent.CONFUSED else VoiceIntent.SIGH)
                             break
                         }
                         if(robot.cubeVision?.poses?.any { it.cubeId!=heldCubeId && freshCube(it.cubeId)!=null }==true) {
@@ -719,7 +726,12 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         }
                         // Raw quadrilaterals have no object identity or distance. Only measured
                         // cube poses and the obstacle map above can veto this route.
-                        if(kotlin.math.hypot(state.x-origin.x,state.y-origin.y)>450f) break
+                        val distanceFromStart=kotlin.math.hypot(state.x-origin.x,state.y-origin.y)
+                        if(distanceFromStart>900f) break
+                        if(distanceFromStart-voicedProgress>=180f) {
+                            voicedProgress=distanceFromStart
+                            freeplaySound(if(leg%2==0) VoiceIntent.GIGGLE else VoiceIntent.DELIGHT,Mood.HAPPY)
+                        }
                         if(kotlin.math.hypot(state.x-previousX,state.y-previousY)>3f) {
                             previousX=state.x;previousY=state.y;progressAt=SystemClock.elapsedRealtime()
                         }
@@ -756,8 +768,9 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         emotions.event("DrivingActionSucceeded")
                 }
                 if(robot.cubeVision?.poses?.any { freshCube(it.cubeId)!=null }==true) return@launch
-                if(leg<2 && lease.valid(token,ControlOwner.AUTONOMY)) {
+                if(leg<3 && lease.valid(token,ControlOwner.AUTONOMY)) {
                     describeActivity("What’s over here? · finding another route")
+                    freeplaySound(VoiceIntent.THINK)
                     delay(200)
                 }
                 }
@@ -824,6 +837,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 expression=Mood.CURIOUS
                 robot.express(expression)
                 val initial=visibleHand()
+                freeplaySound(VoiceIntent.GIGGLE,Mood.HAPPY)
                 if(initial!=null && initial.span>0.6f && movement) {
                     robot.stop()
                     faceAt(Mood.SURPRISED,(initial.x-.5f)*2,1.15f,500)
@@ -902,6 +916,13 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             }
         }
         vocal(intent,mood)
+    }
+    internal fun freeplaySound(intent: VoiceIntent,mood: Mood=Mood.CURIOUS) {
+        val now=SystemClock.elapsedRealtime()
+        if(!autonomous || busy || !robot.telemetryFresh || robot.telemetry?.blocked!=false || prefs.getBoolean("muted",false) ||
+            robot.speaking || voiceJob?.isActive==true || now-lastFreeplaySound<3500 || now-(freeplaySoundTimes[intent] ?: -20000L)<14000) return
+        lastFreeplaySound=now;freeplaySoundTimes[intent]=now
+        vocal(intent,mood,interrupt=false)
     }
     fun vocal(intent: VoiceIntent, mood: Mood = Mood.CURIOUS, interrupt: Boolean = true) {
         val priority=when(lease.owner) { ControlOwner.SAFETY->4;ControlOwner.ACTIVITY->2;else->1 }

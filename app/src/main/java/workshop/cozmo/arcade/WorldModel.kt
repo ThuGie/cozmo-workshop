@@ -280,13 +280,16 @@ internal class LocalWorld {
         val origin=robotPosition(robot)
         return ids.mapNotNull { searchHint(it,now) }.minByOrNull { hypot(it.x-origin.x,it.y-origin.y) }
     }
+    private var explorationGoal: MapPoint?=null
+    private var explorationGoalAt=0L
     private data class FailedTraversal(val x: Float,val y: Float,val heading: Float,val at: Long)
     private val failedTraversals=java.util.ArrayDeque<FailedTraversal>()
     fun traversalFailed(robot: Telemetry,now: Long) {
+        explorationGoal=null
         failedTraversals.addLast(FailedTraversal(robot.x,robot.y,robot.heading,now))
         while(failedTraversals.size>16) failedTraversals.removeFirst()
     }
-    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();searchViews.clear();visited.clear();failedTraversals.clear();movedAt.clear();searchHints.clear();lastVisited=null }
+    fun invalidate() { carriedPose=null;generation++;correction.reset();lastVisualFrame=0L;positions.clear();obstacles.clear();floorCells.clear();probes.clear();searchViews.clear();visited.clear();failedTraversals.clear();movedAt.clear();searchHints.clear();explorationGoal=null;lastVisited=null }
     fun forget(id: Int, observedAt: Long? = null) {
         positions.remove(id)?.let { searchHints[id]=it }
         if(observedAt!=null) movedAt[id]=observedAt
@@ -358,11 +361,17 @@ internal class LocalWorld {
         while(failedTraversals.peekFirst()?.let { now-it.at>60000 }==true) failedTraversals.removeFirst()
         val position=correction.point(robot.x.toDouble(),robot.y.toDouble())
         val heading=robot.heading+correction.rotation
-        val headings=listOf(0.0,-.45,.45,-.9,.9,-1.5,1.5,-2.3,2.3,Math.PI).map { heading+it }
+        if(explorationGoal?.let { hypot(it.x-position.x,it.y-position.y)<120 || now-explorationGoalAt>180000 }==true) explorationGoal=null
+        val goalHeading=explorationGoal?.let { atan2(it.y-position.y,it.x-position.x) }
+        val headings=(listOf(0.0,-.45,.45,-.9,.9,-1.5,1.5,-2.3,2.3,Math.PI).map { heading+it }+listOfNotNull(goalHeading)).distinct()
         val cubes=positions.values.filter { it.confidence>=.8 && now-it.seenAt in 0..45000 }
         val selected=headings.minBy { angle ->
             val dx=kotlin.math.cos(angle);val dy=kotlin.math.sin(angle)
-            val cell=kotlin.math.floor((position.x+180*dx)/100).toInt() to kotlin.math.floor((position.y+180*dy)/100).toInt()
+            val revisits=listOf(150,350,600).sumOf { distance ->
+                val cell=floor((position.x+distance*dx)/100).toInt() to floor((position.y+distance*dy)/100).toInt()
+                minOf(visited[cell] ?: 0,20)
+            }
+            val goalPenalty=goalHeading?.let { abs(atan2(sin(angle-it),cos(angle-it)))*24 } ?: 0.0
             val occupied=cubes.count { cube ->
                 val x=cube.x-position.x;val y=cube.y-position.y
                 val along=x*dx+y*dy
@@ -378,7 +387,11 @@ internal class LocalWorld {
                 now-it.at in 0..8000 && x*dx+y*dy in 0.0..300.0 && kotlin.math.abs(x*dy-y*dx)<it.radius+35
             }
             val known=groundKnown(MapPoint(position.x+100*dx,position.y+100*dy),now)
-            blocked*3000+occupied*2000+failed*1000+(if(known) 0 else 12)+minOf(visited[cell] ?: 0,20)*18+kotlin.math.abs(angle-heading)*4
+            blocked*3000+occupied*2000+failed*1000+(if(known) 0 else 12)+revisits*28+goalPenalty+kotlin.math.abs(angle-heading)*4
+        }
+        if(explorationGoal==null || goalHeading?.let { abs(atan2(sin(selected-it),cos(selected-it)))>.6 }==true) {
+            // A destination expresses intent, not a certificate of free floor.
+            explorationGoal=MapPoint(position.x+900*cos(selected),position.y+900*sin(selected));explorationGoalAt=now
         }
         return selected-correction.rotation
     }

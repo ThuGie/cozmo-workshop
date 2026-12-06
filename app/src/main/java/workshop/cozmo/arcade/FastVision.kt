@@ -209,8 +209,8 @@ internal class FastVision(private val scope: CoroutineScope,context: Context?) {
             faceStarted=received
             faceJob=scope.launch {
                 try {
-                    val recognized=if(people?.needed==true) people.scan(bitmap,at) else null
-                    val faces=recognized?.let { Faces(it.count,it.tracks,it.names,at) } ?: scanFaces(bitmap,at)
+                    val recognized=people?.scan(bitmap,at)
+                    val faces=recognized?.let { Faces(it.count,it.tracks,it.names,at) } ?: if(people==null) scanFaces(bitmap,at) else Faces(at=at)
                     val pixels=IntArray(bitmap.width*bitmap.height)
                     bitmap.getPixels(pixels,0,bitmap.width,0,0,bitmap.width,bitmap.height)
                     val decoded=runCatching { com.google.zxing.multi.qrcode.QRCodeMultiReader().decodeMultiple(

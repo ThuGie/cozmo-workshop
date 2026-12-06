@@ -34,14 +34,13 @@ internal class FamiliarFaces(private val context: Context) {
     fun scan(bitmap: Bitmap,capturedAt: Long=SystemClock.elapsedRealtime()): FaceScan? {
         val token=synchronized(lock) { frameGeneration }
         return runCatching {
-            if (detector == null || recognizer == null) {
+            if (detector == null) {
                 check(OpenCVLoader.initLocal()) { "OpenCV unavailable" }
                 org.opencv.core.Core.setNumThreads(2)
                 detector = FaceDetectorYN.create(asset("yunet.onnx"), "", Size(320.0, 240.0), 0.88f, 0.3f, 30)
-                recognizer = FaceRecognizerSF.create(asset("sface.onnx"), "")
             }
             val model = detector ?: return null
-            val faceModel = recognizer ?: return null
+            val faceModel = if(needed) (recognizer ?: FaceRecognizerSF.create(asset("sface.onnx"), "").also { recognizer=it }) else null
             val rgba = Mat()
             val bgr = Mat()
             val boxes = Mat()
@@ -59,6 +58,12 @@ internal class FamiliarFaces(private val context: Context) {
                 for (i in 0 until boxes.rows().coerceAtMost(4)) {
                     val face = boxes.row(i)
                     try {
+                        if(faceModel==null) {
+                            tracks+=FaceTrack(((face.get(0,0)[0]+face.get(0,2)[0]/2)/bitmap.width).toFloat(),
+                                ((face.get(0,1)[0]+face.get(0,3)[0]/2)/bitmap.height).toFloat(),
+                                (face.get(0,2)[0]/bitmap.width).toFloat(),height=(face.get(0,3)[0]/bitmap.height).toFloat())
+                            continue
+                        }
                         faceModel.alignCrop(bgr, face, aligned)
                         faceModel.feature(aligned, feature)
                         val values = FloatArray(feature.total().toInt())

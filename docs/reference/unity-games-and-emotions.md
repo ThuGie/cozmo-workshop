@@ -34,3 +34,7 @@ An actual captured Cozmo frame ran through the model on the host in about 54 ms.
 ## 0.3.21 reach correction
 
 Keepaway's previous generic 65–160 mm ready window was incompatible with the short lift reach. Its setup and ready gate now use the shipped CubePounce configuration: desired distance 55 mm, too-close threshold 35 mm and facing tolerance 8 degrees. The pre-pounce withdrawal window was updated consistently. These are source/configuration corrections; reliable deliberate physical taps remain an acceptance blocker.
+
+## 0.3.22 neural face detection
+
+Ordinary face detection now uses the bundled YuNet model even with no enrolled profiles. SFace descriptor inference is loaded only for enrollment or recognition. A failed YuNet result no longer silently falls back to the legacy Android eye-pair detector when corroborating person boxes. Face profiles and their storage remain unchanged. This corrects the implementation path behind potentially weak person corroboration; it is not proof that all reported hand/person false positives are eliminated.

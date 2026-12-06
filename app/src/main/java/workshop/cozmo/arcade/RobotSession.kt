@@ -340,8 +340,18 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     if(!movement || cameraReady) {
                         wakePending=false
                         resume(movement)
-                        if(state.onCharger && movement) departCharger() else wakeStage=WakeStage.READY
-                        vocal(VoiceIntent.WAKE,Mood.HAPPY)
+                        if(state.onCharger && movement) {
+                            departCharger()
+                            vocal(VoiceIntent.WAKE,Mood.SLEEPY)
+                        } else {
+                            wakeStage=WakeStage.LOOKING_UP
+                            activity="Waking up"
+                            vocal(VoiceIntent.WAKE,Mood.SLEEPY)
+                            reaction=scope.launch {
+                                awaitExpression()
+                                wakeStage=WakeStage.READY
+                            }
+                        }
                     } else {
                         activity="${robot.cameraReadiness}. ${robot.cameraRecovery}"
                         if(now-wakeRequestedAt>15000) {
@@ -404,6 +414,13 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     lastHandReaction=now
                     cancelActions(ControlOwner.AUTONOMY)
                     play(Behavior.HAND)
+                }
+                if(autonomous && world.safe && !wakingUp && !busy && heldCubeId==null && hand==null &&
+                    detection?.facesFresh==true && detection.tracks.isNotEmpty() &&
+                    runningBehavior in setOf(Behavior.EXPLORE,Behavior.LOOK) && policy.available(Behavior.GREET,now)) {
+                    cancelActions(ControlOwner.AUTONOMY)
+                    policy.defer(Behavior.GREET,now+Behavior.GREET.cooldown)
+                    play(Behavior.GREET)
                 }
                 // Motion is an observation in its own right; a close hand can be
                 // clipped and lack enough landmarks for semantic recognition.
@@ -928,7 +945,16 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 expression=Mood.CURIOUS
                 robot.express(expression)
                 val initial=visibleHand()
-                freeplaySound(VoiceIntent.GIGGLE,Mood.HAPPY)
+                if(initial!=null) {
+                    val sound=when(initial.gesture) {
+                        HandGesture.FIST -> VoiceIntent.ANTICIPATION
+                        HandGesture.POINT -> VoiceIntent.CURIOUS
+                        HandGesture.VICTORY -> VoiceIntent.DELIGHT
+                        HandGesture.OPEN_PALM -> VoiceIntent.GIGGLE
+                        HandGesture.OTHER -> VoiceIntent.SURPRISE
+                    }
+                    vocal(sound,Mood.HAPPY)
+                }
                 if(initial!=null && initial.span>0.6f && movement) {
                     robot.stop()
                     faceAt(Mood.SURPRISED,(initial.x-.5f)*2,1.15f,500)
@@ -939,7 +965,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 repeat(18) { frame ->
                     if(!lease.valid(token,ControlOwner.AUTONOMY)) return@launch
                     val hand=visibleHand() ?: return@launch
-                    robot.faceFrame(Mood.CURIOUS,(hand.x-0.5f)*2,1.1f)
+                    faceAt(Mood.CURIOUS,(hand.x-0.5f)*2,1.1f,150)
                     robot.setHead(((0.5f-hand.y)*0.7f+0.15f).coerceIn(-0.2f,0.6f))
                     if(frame==2) robot.setLift(if(hand.gesture==HandGesture.FIST) 58f else 50f)
                     if(hand.gesture==HandGesture.FIST && frame in 3..7 && !bumped) {

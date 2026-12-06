@@ -87,7 +87,7 @@ internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs:
                     val vision=robot.detection
                     if(distance<185 || abs(yaw)>.25 || !vision.fresh || !vision.navigationReady ||
                         vision.depth?.nearbyMm!=null || navigationWorld.pathBlocked(state,t,120.0)) break
-                    robot.driveVelocity(if(vision.depth?.caution==true) 35f else 70f,(yaw*2).toFloat())
+                    robot.driveVelocity(if(vision.depth?.caution==true) 35f else ((distance-170)*1.5).toFloat().coerceIn(25f,RobotMotion.MAX_WHEEL_MMPS),(yaw*2).toFloat())
                     delay(65)
                 }
             } finally { if(owns(token,owner)) robot.stop() }
@@ -100,7 +100,7 @@ internal suspend fun RobotSession.searchForCube(preferredId: Int? = null, maxMs:
         // recent scan locations. Never repeat a full circle at the same spot.
         for((sector,heading) in headings.withIndex()) {
             if(SystemClock.elapsedRealtime()>=deadline) break
-            describeActivity("Checking for cubes · direction ${sector+1} of ${headings.size}")
+            describeActivity("Checking for cubes Â· direction ${sector+1} of ${headings.size}")
             if(!face(heading)) break
             found()?.let { return it }
             val viewStarted=SystemClock.elapsedRealtime()

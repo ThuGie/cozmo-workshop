@@ -93,7 +93,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         hiccupsRemaining--
         if(hiccupsRemaining==0) scheduleHiccups(now)
         else nextHiccup=now+kotlin.random.Random.nextLong(4500,8001)
-        trace("Hiccup · $hiccupsRemaining remaining")
+        trace("Hiccup Â· $hiccupsRemaining remaining")
     }
     private var serial = 0
     private val worldModel = LocalWorld()
@@ -226,7 +226,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     val continueFreeplay=autonomouslyEngaged || edgeRecovering
                     record(ObservationEvent.PickedUp(now))
                     if(hiccupsRemaining>0) { scheduleHiccups(now,true);trace("Hiccups cured by pickup") }
-                    if (autonomous || busy || edgeRecovering || lease.owner==ControlOwner.MANUAL) pause("Picked up · resume when placed down")
+                    if (autonomous || busy || edgeRecovering || lease.owner==ControlOwner.MANUAL) pause("Picked up Â· resume when placed down")
                     resumeAfterPlacement=continueFreeplay;placementSafeSince=0L
                     if(active && robot.telemetryFresh) vocal(VoiceIntent.PICKUP,Mood.SURPRISED)
                 } else if (state?.pickedUp == false && previousState?.pickedUp == true) {
@@ -282,7 +282,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                     if(orientation!=orientationCandidate) { orientationCandidate=orientation;orientationSince=now }
                     if(orientation!=lastOrientation && now-orientationSince>=180) {
                         if(orientation!="upright") {
-                            if(autonomous || busy || lease.owner==ControlOwner.MANUAL) pause("I'm $orientation · place me upright and resume")
+                            if(autonomous || busy || lease.owner==ControlOwner.MANUAL) pause("I'm $orientation Â· place me upright and resume")
                             else { robot.stop();activity="I'm $orientation";detail="Wheel movement remains stopped" }
                             emotions.event("ReactToUnexpectedMovement")
                             vocal(when(orientation) { "upside down"->VoiceIntent.FEAR;"on my side"->VoiceIntent.CONFUSED;else->VoiceIntent.SURPRISE },Mood.SURPRISED)
@@ -305,7 +305,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         care.apply("DizzySoft");emotions.event("ReactToUnexpectedMovement");vocal(VoiceIntent.DIZZY,Mood.SURPRISED)
                         trace("IMU shake reaction: acceleration and gyro evidence")
                     }
-                    imuStatus="$lastOrientation · pickup=${state.pickedUp} · acceleration=${"%.2f".format(java.util.Locale.US,magnitude)} · gyro=${"%.2f".format(java.util.Locale.US,rotation)} · shake evidence=$shakeEvidence"
+                    imuStatus="$lastOrientation Â· pickup=${state.pickedUp} Â· acceleration=${"%.2f".format(java.util.Locale.US,magnitude)} Â· gyro=${"%.2f".format(java.util.Locale.US,rotation)} Â· shake evidence=$shakeEvidence"
                     previousImu=state
                 }
                 if(resumeAfterPlacement && !wakePending) {
@@ -510,7 +510,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         commentaryJob=scope.launch {
             try {
                 if(!companion.installed) { personalityStatus="Download a personality model in Companion setup"; return@launch }
-                personalityStatus="Thinking on device…"
+                personalityStatus="Thinking on deviceâ€¦"
                 companion.prepare()
                 val line=companion.reply(
                     "Spontaneously react as yourself ONLY to the supplied focus. Do not mention other activities or observations. " +
@@ -767,7 +767,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 freeplaySound(VoiceIntent.CURIOUS)
                 val cube=searchForCube()
                 if(cube!=null) {
-                    describeActivity("Found my cube · getting ready to play")
+                    describeActivity("Found my cube Â· getting ready to play")
                     freeplaySound(VoiceIntent.DELIGHT,Mood.HAPPY)
                     emotions.event("FoundObservedObject")
                     if(startVisibleTrick()) return@launch
@@ -875,9 +875,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                             progressAt=SystemClock.elapsedRealtime()
                             continue
                         }
-                        val cruise=if(needs.energy<25 || needs.tune<15 || seen.depth?.caution==true) 40f
-                            else (105f+25f*emotions.excitement.coerceIn(0f,1f))
-                        val speed=cruise*(1-.65*kotlin.math.abs(error)).toFloat()
+                        val speed=if(seen.depth?.caution==true) 40f else RobotMotion.MAX_WHEEL_MMPS
                         robot.driveVelocity(speed,(error*1.9).toFloat().coerceIn(-1.25f,1.25f))
                         delay(65)
                     }
@@ -887,7 +885,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         emotions.event("DrivingActionSucceeded")
                 }
                 if(leg<3 && lease.valid(token,ControlOwner.AUTONOMY)) {
-                    describeActivity("What’s over here? · finding another route")
+                    describeActivity("Whatâ€™s over here? Â· finding another route")
                     freeplaySound(VoiceIntent.THINK)
                     delay(200)
                 }
@@ -1220,7 +1218,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                             resume(movement)
                         } else { robot.enableControl(false);activity="Recovery paused by robot state" }
 
-                    } else { robot.enableControl(false);activity=if(cliff) "Edge detected · move Cozmo to a safe spot and resume" else "Couldn't back away · free the wheels and resume";detail="Automatic retreat could not be confirmed" }
+                    } else { robot.enableControl(false);activity=if(cliff) "Edge detected Â· move Cozmo to a safe spot and resume" else "Couldn't back away Â· free the wheels and resume";detail="Automatic retreat could not be confirmed" }
                 }
             }
         }
@@ -1352,7 +1350,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         return reached
     }
     fun sleep() {
-        pause("Sleeping · resume Freeplay to wake")
+        pause("Sleeping Â· resume Freeplay to wake")
         expression = Mood.SLEEPY
         robot.express(expression)
         val token=lease.epoch

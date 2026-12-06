@@ -140,7 +140,7 @@ internal suspend fun RobotSession.stageForCube(id: Int) {
                         turnProgressAt=now;previousHeading=current.heading
                         if(hypot(position.x-previous.x,position.y-previous.y)>3) { progressAt=now;previous=position }
                         check(now-progressAt<850) { "No observed progress along the cube route" }
-                        robot.driveVelocity((distance*1.3).toFloat().coerceIn(20f,90f),(error*2.4).toFloat())
+                        robot.driveVelocity((distance*1.3).toFloat().coerceIn(20f,RobotMotion.MAX_WHEEL_MMPS),(error*2.4).toFloat())
                     }
                     delay(65)
                 }

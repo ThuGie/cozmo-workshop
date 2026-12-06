@@ -10,7 +10,7 @@ import kotlin.math.*
 internal class ChargerHome(private val prefs: android.content.SharedPreferences) {
     data class Anchor(val position: MapPoint,val heading: Double,val generation: Long,val at: Long)
     var anchor by mutableStateOf<Anchor?>(null); private set
-    var status by mutableStateOf("Home unknown · connect while on the charger"); private set
+    var status by mutableStateOf("Home unknown Â· connect while on the charger"); private set
     private var previous: MapPoint?=null
     private var travel=0.0
     private var wasOnCharger=false
@@ -89,7 +89,7 @@ internal class ChargerHome(private val prefs: android.content.SharedPreferences)
     fun invalidate(reason: String) {
         anchor=null;previous=null;travel=0.0;wasOnCharger=false;calibratedFromContact=false;samples=0;candidateProfile=null
         visualCandidate=null;visualSamples=0;visualSeenAt=0L
-        status="Home unknown · $reason"
+        status="Home unknown Â· $reason"
     }
     fun observe(state: Telemetry,world: LocalWorld,now: Long) {
         if(state.pickedUp || state.falling) { invalidate("robot moved by hand"); return }
@@ -148,7 +148,7 @@ internal suspend fun RobotSession.navigateToPose(goal: MapPoint,heading: Double,
                         else hypot(position.x-lastPosition.x,position.y-lastPosition.y)>3
                     if(progressed) { progressAt=now;lastPosition=position;lastHeading=current.heading }
                     check(now-progressAt<1000) { "Route made no measured progress" }
-                    val speed=if(abs(delta)>.4) 0f else (distance*1.2).toFloat().coerceIn(20f,80f)
+                    val speed=if(abs(delta)>.4) 0f else (distance*1.2).toFloat().coerceIn(20f,RobotMotion.MAX_WHEEL_MMPS)
                     robot.driveVelocity(speed,(delta*2.4).toFloat().coerceIn(-1.4f,1.4f))
                     delay(65)
                 }
@@ -237,7 +237,7 @@ internal fun RobotSession.findHome() {
             robot.stop()
             check(docked) { "Charger contacts not reached" }
             val charging=waitUntil(3000) { robot.telemetryFresh && robot.telemetry?.charging==true }
-            describeActivity(if(charging) "Home · charging confirmed" else "Home contacts detected · charging not confirmed")
+            describeActivity(if(charging) "Home Â· charging confirmed" else "Home contacts detected Â· charging not confirmed")
             vocal(if(charging) VoiceIntent.DELIGHT else VoiceIntent.CONFUSED,if(charging) Mood.HAPPY else Mood.CURIOUS)
         } finally {
             if(owns(token,ControlOwner.ACTIVITY)) robot.stop()

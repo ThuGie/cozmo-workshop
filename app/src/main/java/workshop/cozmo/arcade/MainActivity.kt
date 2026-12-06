@@ -645,7 +645,7 @@ private fun Companion(
     var expression by remember { mutableStateOf(Mood.HAPPY) }
     var soundboard by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
-    var response by remember { mutableStateOf(CompanionReply("Hello, human!", "Happy")) }
+    var response by remember(session.spokenLanguage) { mutableStateOf(CompanionReply(if(session.spokenLanguage=="nl") "Hoi, mens!" else "Hello, human!", "Happy")) }
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Title("Companion")
         PersonalitySetup(local,enabled=!asking && !loading) { picker.launch(arrayOf("*/*")) }
@@ -716,7 +716,12 @@ private fun Companion(
             asking = true
             scope.launch {
                 try {
-                    val fallback = ScriptedResponder.reply(prompt, if (live.telemetry?.charging == true) "Charging" else "Ready")
+                    val fallback = if(session.spokenLanguage=="nl") when {
+                        live.telemetry?.charging==true -> CompanionReply("Even opladen, dan speel ik weer mee!", "Sleepy")
+                        "spel" in prompt.lowercase() -> CompanionReply("Zullen we met mijn blokjes spelen?", "Excited")
+                        prompt.trim().lowercase() in setOf("hoi","hallo","hey") -> CompanionReply("Hoi! Kom je met me spelen?", "Happy")
+                        else -> CompanionReply("Piep! Ik heb zin om te spelen.", "Curious")
+                    } else ScriptedResponder.reply(prompt, if (live.telemetry?.charging == true) "Charging" else "Ready")
                     val generated = if(local.installed) {
                         try {
                             local.prepare();prepared=true

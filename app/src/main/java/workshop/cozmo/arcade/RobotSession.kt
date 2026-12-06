@@ -12,6 +12,14 @@ class WorkshopApplication : Application() {
 internal enum class WakeStage { IDLE, WAITING_FOR_ROBOT, LOOKING_UP, LEAVING_PAD, VERIFYING_FLOOR, LEARNING_HOME, READY, FAILED }
 internal class RobotSession(private val app: android.content.Context, val robot: LiveRobot = LiveRobot(app, app.getSystemService(ConnectivityManager::class.java))) {
     private val prefs = app.getSharedPreferences("workshop", 0)
+    var spokenLanguage by mutableStateOf(speechLanguage(app)); private set
+    fun chooseLanguage(code: String) {
+        require(code=="nl" || code=="en")
+        spokenLanguage=code
+        prefs.edit().putString("speech-language",code).apply()
+        commentaryJob?.cancel()
+        commentedScenes.clear();spokenComments.clear();personalityLine=""
+    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val policy = BehaviorPolicy()
     val behaviorReason get()=policy.explanation

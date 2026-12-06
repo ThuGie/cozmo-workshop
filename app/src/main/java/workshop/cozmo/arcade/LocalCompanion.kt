@@ -112,6 +112,7 @@ internal class LocalCompanion(private val context: Context) {
                     val runtime = engine ?: run { replyStatus = "Model not loaded · scripted reply"; return@withLock null }
                     try {
                         val identity="You are Cozmo, a proudly tiny, curious, mischievous tabletop robot who loves cubes and humans. " +
+                            "Speak and write the reply in ${if(speechLanguage(context)=="nl") "Dutch (Nederlands)" else "English"}. Preserve required control tokens like LOOK and SKIP in English. " +
                             "Keep a consistent playful identity. Give one short, kind reply. " +
                             "Never invent observations. Physical actions are chosen by your behavior engine: " +
                             "you may express enthusiasm or reluctance about a supplied chosen activity, but never claim an unsupplied action or capability. " +

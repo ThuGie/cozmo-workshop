@@ -13,6 +13,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Locale
 
+internal fun speechLanguage(context: Context): String {
+    val default=if(Locale.getDefault().language=="nl") "nl" else "en"
+    return context.getSharedPreferences("workshop",0).getString("speech-language",default) ?: default
+}
+
 internal class OfflineSpeech(private val context: Context) : AutoCloseable {
     private lateinit var engine: TextToSpeech
     @Volatile private var ready = false
@@ -22,14 +27,7 @@ internal class OfflineSpeech(private val context: Context) : AutoCloseable {
 
     init {
         engine = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                val voice = engine.voices.orEmpty().firstOrNull {
-                    !it.isNetworkConnectionRequired && it.locale.language == Locale.getDefault().language
-                } ?: engine.voices.orEmpty().firstOrNull {
-                    !it.isNetworkConnectionRequired && it.locale.language == Locale.ENGLISH.language
-                }
-                ready = voice != null && engine.setVoice(voice) == TextToSpeech.SUCCESS
-            }
+            ready=status==TextToSpeech.SUCCESS
             initialized.complete(ready)
         }
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -40,14 +38,22 @@ internal class OfflineSpeech(private val context: Context) : AutoCloseable {
         })
     }
 
-    private fun configure(mood: Mood) {
+    private fun configure(mood: Mood): Boolean {
+        val language=speechLanguage(context)
+        val current=engine.voice
+        if(current==null || current.locale.language!=language || current.isNetworkConnectionRequired) {
+            val voice=engine.voices.orEmpty().filter { it.locale.language==language && !it.isNetworkConnectionRequired &&
+                TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in it.features.orEmpty() }.maxByOrNull { it.quality } ?: return false
+            if(engine.setVoice(voice)!=TextToSpeech.SUCCESS) return false
+        }
         engine.setPitch(mood.pitch)
         engine.setSpeechRate(if (mood == Mood.SAD || mood == Mood.SLEEPY) 0.8f else 1.08f)
+        return true
     }
 
     fun say(text: String, mood: Mood) {
         if (!ready) return
-        configure(mood)
+        if(!configure(mood)) return
         engine.speak(text.take(160), TextToSpeech.QUEUE_FLUSH, null, "cozmo-companion")
     }
 
@@ -55,7 +61,7 @@ internal class OfflineSpeech(private val context: Context) : AutoCloseable {
         if(withTimeoutOrNull(2000) { initialized.await() }!=true || !ready) return@withContext emptyList()
         val file = File.createTempFile("cozmo-voice-", ".wav", context.cacheDir)
         try {
-            configure(mood)
+            if(!configure(mood)) return@withContext emptyList()
             if (engine.synthesizeToFile(text.take(160), null, file, file.name) != TextToSpeech.SUCCESS)
                 return@withContext emptyList()
             var succeeded = false

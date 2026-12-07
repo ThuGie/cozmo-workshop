@@ -1,7 +1,6 @@
 package workshop.cozmo.arcade
 
 import android.content.Context
-import android.icu.text.RuleBasedNumberFormat
 import org.json.JSONObject
 import java.util.Locale
 import java.util.zip.GZIPInputStream
@@ -30,7 +29,24 @@ internal class VoicePronunciation(context: Context, private val language: String
         }
     }
     private val vocabulary=JSONObject(context.assets.open("voice/vocab.json").bufferedReader().use { it.readText() })
-    private val numbers=RuleBasedNumberFormat(Locale.forLanguageTag(language),RuleBasedNumberFormat.SPELLOUT)
+    private val units=if(language=="nl")
+        "nul een twee drie vier vijf zes zeven acht negen tien elf twaalf dertien veertien vijftien zestien zeventien achttien negentien".split(' ')
+        else "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(' ')
+    private val tens=if(language=="nl") "twintig dertig veertig vijftig zestig zeventig tachtig negentig".split(' ')
+        else "twenty thirty forty fifty sixty seventy eighty ninety".split(' ')
+    private fun number(n: Int): String {
+        if(n<20) return units[n]
+        if(n<100) {
+            val ten=tens[n/10-2]
+            if(n%10==0) return ten
+            return if(language=="nl") "${units[n%10]} en $ten" else "$ten ${units[n%10]}"
+        }
+        val scale=if(n<1000) 100 else 1000
+        val word=if(scale==100) (if(language=="nl") "honderd" else "hundred")
+            else (if(language=="nl") "duizend" else "thousand")
+        val prefix=if(language=="nl" && n/scale==1) word else "${number(n/scale)} $word"
+        return if(n%scale==0) prefix else "$prefix ${number(n%scale)}"
+    }
     private fun guess(word: String): String {
         var scores=FloatArray(labels.size)
         val links=Array(word.length) { IntArray(labels.size) }
@@ -63,7 +79,8 @@ internal class VoicePronunciation(context: Context, private val language: String
     }
     fun tokens(text: String): LongArray {
         val normalized=Regex("[0-9]+").replace(text.lowercase(Locale.forLanguageTag(language)).replace('’','\'') ) {
-            it.value.toLongOrNull()?.let(numbers::format) ?: it.value
+            if(it.value.length<=6 && !it.value.startsWith("0")) number(it.value.toInt())
+            else it.value.map { digit -> units[digit-'0'] }.joinToString(" ")
         }
         val phrase=Regex("[\\p{L}\\p{M}]+(?:'[\\p{L}]+)*|[.,?!:;]").findAll(normalized).joinToString(" ") {
             val word=it.value

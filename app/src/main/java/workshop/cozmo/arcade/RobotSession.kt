@@ -25,7 +25,13 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         commentaryJob?.cancel()
         commentedScenes.clear();spokenComments.clear();personalityLine=""
     }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { context, failure ->
+        android.util.Log.e("CozmoBehavior", "Session task failed during $activity", failure)
+        val reason="Session interrupted during $activity: ${failure.javaClass.simpleName}: ${failure.message.orEmpty()}"
+        pause(reason)
+        if(context[Job] === loop) { active=false; loop=null }
+        prefs.edit().putString("last-session-error",reason+"\n"+failure.stackTrace.take(5).joinToString("\n")).apply()
+    })
     private val policy = BehaviorPolicy()
     val behaviorReason get()=policy.explanation
     fun deferCubeIdentification(delayMs: Long) { policy.defer(Behavior.IDENTIFY,SystemClock.elapsedRealtime()+delayMs) }
@@ -209,6 +215,14 @@ internal class RobotSession(private val app: android.content.Context, val robot:
             trace("Explicit wake retry; awaiting fresh safe telemetry and camera")
             return
         }
+        if(android.os.Build.VERSION.SDK_INT>=30) {
+            val manager=app.getSystemService(android.app.ActivityManager::class.java)
+            val exit=runCatching { manager.getHistoricalProcessExitReasons(app.packageName,0,1).firstOrNull() }.getOrNull()
+            if(exit!=null && exit.reason in setOf(android.app.ApplicationExitInfo.REASON_CRASH,
+                android.app.ApplicationExitInfo.REASON_CRASH_NATIVE, android.app.ApplicationExitInfo.REASON_LOW_MEMORY,
+                android.app.ApplicationExitInfo.REASON_ANR)) trace("Previous Android process exit at ${exit.timestamp}: ${exit.description} (reason ${exit.reason})")
+        }
+        prefs.getString("last-session-error",null)?.let { trace(it) }
         active = true
         lastSocialAt=SystemClock.elapsedRealtime()
         wakePending = true
@@ -349,7 +363,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                 if(wakePending && !robot.connected && !robot.connecting) {
                     wakePending=false;wakeStage=WakeStage.FAILED;activity=robot.status
                 }
-                if(wakePending && robot.connected && (!robot.telemetryFresh || state?.unsafe!=false)) {
+                if(wakePending && robot.connected && (!robot.telemetryFresh || state?.canWake!=true)) {
                     activity="Waiting to wake: ${safetyReason()}"
                     if(now-wakeRequestedAt>15000) {
                         wakePending=false;wakeStage=WakeStage.FAILED
@@ -358,15 +372,15 @@ internal class RobotSession(private val app: android.content.Context, val robot:
                         trace(activity)
                     }
                 }
-                if(wakePending && robot.connected && state?.unsafe==false && robot.telemetryFresh) {
+                if(wakePending && robot.connected && state?.canWake==true && robot.telemetryFresh) {
                     val cameraReady=robot.cameraFresh && robot.cameraPoseMatched && robot.cameraCalibration!=null
                     if(!movement || cameraReady) {
                         wakePending=false
-                        resume(movement)
                         if(state.onCharger && movement) {
                             departCharger()
                             vocal(VoiceIntent.WAKE,Mood.SLEEPY)
                         } else {
+                            resume(movement)
                             wakeStage=WakeStage.LOOKING_UP
                             activity="Waking up"
                             vocal(VoiceIntent.WAKE,Mood.SLEEPY)
@@ -600,8 +614,11 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         if(autonomous) resume(allowed)
     }
     fun resume(allowMovement: Boolean = movement) {
+        resumeControl(allowMovement, departing=false)
+    }
+    private fun resumeControl(allowMovement: Boolean, departing: Boolean) {
         val state = robot.telemetry
-        if (!active || !robot.connected || !robot.telemetryFresh || state?.unsafe != false) {
+        if (!active || !robot.connected || !robot.telemetryFresh || (if(departing) state?.canWake != true else state?.unsafe != false)) {
             trace("Resume rejected: fresh, safe telemetry required"); return
         }
         cancelActions(ControlOwner.AUTONOMY)
@@ -1217,16 +1234,16 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         if(movement && (!robot.cameraFresh || !robot.cameraPoseMatched || robot.cameraCalibration==null)) {
             describeActivity("Waiting for a fresh calibrated camera view before leaving the charger.");return
         }
-        if(!active || !robot.telemetryFresh || robot.telemetry?.unsafe!=false) {
+        if(!active || !robot.telemetryFresh || robot.telemetry?.canWake!=true) {
             describeActivity("Departure unavailable: ${safetyReason()}");return
         }
         if(wakingUp && wakeStage!=WakeStage.WAITING_FOR_ROBOT) return
-        resume(movement)
+        resumeControl(movement, departing=true)
         val token=lease.epoch
         activity="Waking up";wakeStage=WakeStage.LOOKING_UP
         reaction=scope.launch {
             try {
-                check(headTo(.3f)) { "Head could not reach its wake position" }
+                robot.setHead(.3f)
                 check(lease.valid(token,ControlOwner.AUTONOMY)) { "Wake interrupted" }
                 if(robot.telemetry?.onCharger==true) {
                     activity="Leaving charger";wakeStage=WakeStage.LEAVING_PAD
@@ -1418,7 +1435,7 @@ internal class RobotSession(private val app: android.content.Context, val robot:
         var reached=false
         while(!reached) {
             if(!lease.valid(token,owner)) throw CancellationException("Control changed")
-            if(robot.telemetry?.unsafe!=false || !robot.telemetryFresh) error("Robot state changed; activity stopped")
+            if(robot.telemetry?.unsafe!=false || !robot.telemetryFresh) error("Activity interrupted: ${safetyReason()}")
             reached=condition()
             if(!reached) delay(40)
         }

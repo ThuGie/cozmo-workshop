@@ -191,12 +191,14 @@ private fun socialVocal(intent: VoiceIntent,random: Random): List<ByteArray> {
         VoiceIntent.LAUGH -> random.nextDouble(.58,.82)
         VoiceIntent.GREETING -> random.nextDouble(.75,1.1)
         VoiceIntent.SIGH -> random.nextDouble(1.05,1.55)
+        VoiceIntent.WAKE -> random.nextDouble(1.25,1.55)
         else -> random.nextDouble(3.13,3.18)
     }
     val base=when(intent) {
         VoiceIntent.GIGGLE -> 355.0
         VoiceIntent.LAUGH -> 245.0
         VoiceIntent.GREETING -> 285.0
+        VoiceIntent.WAKE -> 220.0
         else -> 178.0
     }*random.nextDouble(.92,1.08)
     val beats=if(laughing) random.nextInt(3,6) else 1
@@ -251,7 +253,7 @@ private fun socialVocal(intent: VoiceIntent,random: Random): List<ByteArray> {
         val fade=minOf(1.0,t/.015,(duration-t)/.035)
         (tanh(1.7*(low+.8*mid+.18*air*noise))*19000*fade).toInt()
     }
-    shapeReferenceDynamics(samples,intent)
+    if(intent!=VoiceIntent.WAKE) shapeReferenceDynamics(samples,intent)
     return packLeveledSpeech(samples,targetRms=5500.0,raiseOnly=false)
 }
 

@@ -242,7 +242,7 @@ private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
     var showCamera by remember { mutableStateOf(false) }
     val playing=session.autonomous && !session.wakingUp && !session.busy
     val starting=robot.connecting || session.wakingUp
-    val safe=robot.connected && robot.telemetryFresh && robot.telemetry?.unsafe==false
+    val safe=robot.connected && robot.telemetryFresh && robot.telemetry?.canWake==true
     Surface(color=MaterialTheme.colorScheme.primaryContainer,shape=RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -267,7 +267,8 @@ private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
             if(robot.connected && !safe) Text(when {
                 !robot.telemetryFresh->"Waiting for Cozmo…"
                 robot.telemetry?.pickedUp==true->"Put Cozmo on the floor first."
-                else->"Give Cozmo a safe, flat space first."
+                robot.telemetry?.falling==true->"Cozmo sensed a fall."
+                else->"Cozmo�s cliff sensor sees an edge."
             },style=MaterialTheme.typography.bodyMedium)
             Button(onClick={
                 when {
@@ -278,7 +279,7 @@ private fun KidFreeplay(session: RobotSession,onConnect: ()->Unit) {
                         onConnect()
                     }
                 }
-            },enabled=!starting && (!robot.connected || safe),modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {
+            },enabled=!starting && (!robot.connected || playing || safe),modifier=Modifier.fillMaxWidth().heightIn(min=56.dp)) {
                 Text(if(starting) "Waking up…" else if(playing) "Pause Freeplay" else "Start Freeplay",style=MaterialTheme.typography.titleMedium)
             }
             if(starting) LinearProgressIndicator(Modifier.fillMaxWidth())

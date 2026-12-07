@@ -35,6 +35,7 @@ internal data class Telemetry(
     val cliffRaw: List<Int> = emptyList(), val touch: Int = 0, val poseFrame: Int = 0, val poseOrigin: Int = 0
 ) {
     val onCharger get() = flags and 0x1000 != 0
+    val canWake get() = !pickedUp && !falling && (onCharger || !cliff)
     val unsafe get() = flags and 0x4028 != 0
     val blocked get() = onCharger || unsafe
     val pickedUp get() = flags and 8 != 0
@@ -323,7 +324,7 @@ internal class LiveRobot(
     }
     fun leaveCharger() {
         val state = telemetry ?: return
-        if (!controlEnabled || !connected || !state.onCharger || state.unsafe) return
+        if (!controlEnabled || !connected || !telemetryFresh || !state.onCharger || !state.canWake) return
         // The known charger ramp crosses the cliff threshold before the treads
         // clear it. Scope this exception to a bounded departure from contacts.
         offer(0x60, byteArrayOf(0))

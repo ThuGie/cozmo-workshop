@@ -1,77 +1,54 @@
 # Cozmo Workshop
 
-[![Build Android APK](https://github.com/ThuGie/cozmo-workshop/actions/workflows/android.yml/badge.svg)](https://github.com/ThuGie/cozmo-workshop/actions/workflows/android.yml)
+Turn an Android phone into a companion app for your **physical Anki Cozmo**. Tap **Wake up Cozmo** and he can leave his charger, explore the floor, look for his cubes and invite you to play. The phone runs his behavior and vision locally. His treads, lift, eyes, speaker and light cubes do the playing.
 
-An independent Android app that connects directly to Anki Cozmo over his local Wi-Fi. Pair with the robot to use the live camera, controls, companion, and arcade.
+**[Download the signed Android APK](https://github.com/ThuGie/cozmo-workshop/releases/latest/download/cozmo-workshop-release.apk)** · [Release history](https://github.com/ThuGie/cozmo-workshop/releases)
 
-## Install and pair
+## Your first wake-up
 
-1. Download the [latest automatic APK](https://github.com/ThuGie/cozmo-workshop/releases/latest/download/cozmo-workshop-release.apk) and open it on Android 10 or later. An ARM64 Android phone is recommended for the optional local model.
-2. Power on Cozmo and close the stock app. Open **Wi-Fi settings** from Cozmo Workshop and join the network shown on Cozmo’s display. Keep the connection if Android says the network has no internet.
-3. Return to Workshop and tap **Connect**. The pairing screen shows firmware and cube status. **Find cubes** retries discovery and reconnects remembered cubes. On a clear, level floor, open **Explorer** and start with short steering inputs.
+1. Install the APK on a phone running Android 10 or later. Have Cozmo, his powered charger and a light cube handy. Some games use multiple cubes.
+2. Place Cozmo fully on his charger on a level floor with room to drive straight off. Close any other app connected to him.
+3. Join the Wi-Fi network shown on Cozmo’s display. Choose to stay connected if Android reports that this network has no internet.
+4. Open Workshop and tap **Wake up Cozmo**. For cube play, leave a cube upright where Cozmo can see a marked side and has room to line up his forks.
 
-Every successful build on main posts a new APK under [GitHub Releases](https://github.com/ThuGie/cozmo-workshop/releases). The [Actions workflow](https://github.com/ThuGie/cozmo-workshop/actions/workflows/android.yml) also retains its build details.
+Freeplay runs through an Android foreground service, so you can switch screens or lock the phone. **Pause Freeplay** pauses play. Use **Stop** or **Disconnect** in the session controls or notification to end robot control.
 
-Published APKs are non-debug release builds signed with the private Workshop release key and the update lineage from the persistent review key. Older disposable signing keys cannot update in place. Existing compatible installations retain their data when updated. Signing details are in [release builds](docs/release-build.md).
+## Pick something to do together
 
-## What you can do
-
-Version 0.3.6 adds camera-stream recovery, bounded camera/pose matching and specific startup errors. Starting Freeplay retries the wake sequence through the foreground service. Sessions continue with the screen locked; Stop and Disconnect remain available in the app and notification.
-
-Freeplay has original cube/charger marker recognition, local mapping, observation-based navigation, hand/face reactions and optional offline personality. Physical acceptance of the latest perception and manipulation remains open. Compilation is not physical acceptance.
-
-| Area | Features |
+| In the app | With Cozmo |
 | --- | --- |
-| Home | Current activity, needs, Sparks, care tokens, bonus boxes, invitations and activity log. Freeplay chooses greetings, cube reactions, rest, songs, attention requests and exploration. Freeplay movement starts automatically; use a clear, level floor and the persistent Stop control. |
-| Play | Reconstructed Quick Tap, Keepaway and Memory Match using physical cube events. Quick Tap and Memory Match support a friend. Quick Tap identifies the robot/player cubes with lights and waits for a ready tap. These are new implementations; exact original-game parity remains unverified. |
-| Care | Shake a cube to charge a snack, then place the identified cube steadily in front of Cozmo, and restore simulated Energy. Tune Up uses reported head/lift positions and tread movement. Simulated needs are separate from physical battery and hardware condition. |
-| Cube setup | Original cube faces are recognized from the functional marker dictionary, with factory camera intrinsics. Local learning and two-pulse LED association are available for replacement markers. Manual face capture remains an optional fallback. Clear learned templates at any time. No course QR markers are used as original cube poses. |
-| Tricks | Fist bump, peekaboo, Fire Truck, red-light following, Guard Dog, Bouncer, cube pickup/carry/place/roll/stack, pyramid placement, workout and wheelie. Cube-directed actions need fresh learned-marker poses; failures end with feedback. Pyramid building can arrange its base cubes and uses measured placement geometry. |
-| Songs and expression | All 39 referenced singing entries, with the ten existing arrangements preserved and 29 rendered from reference MIDI note/timing metadata through a newly synthesized instrument. No original recordings are bundled. Forty-one authored vocal families, nineteen eye controls, gaze, transitions, care/reward effects and synchronized playback. Familiar-face greetings can say a saved name using an installed offline Android voice. |
-| Explorer | Live camera, telemetry, hold-to-drive, head/lift controls and explicit manual takeover. Returning Home resumes Freeplay. |
-| Extras | Eleven custom Workshop games, optional local AI chat, speech and soundboard. Code Lab, Robot Lab and routine-building entry points are removed. |
+| **Freeplay** | Give him space to explore, greet a face, react to a hand, sing, or choose a cube activity. Watch his eyes and listen for his reaction. |
+| **Play** | Tap the physical cubes in Quick Tap and Memory Match, or pull a cube away in Keepaway. A Freeplay invitation lets you play even with zero Sparks. |
+| **Tricks** | Ask him to pick up, carry, roll or stack a cube. He uses the camera to line up with a marked face. Seeing a cube and getting the forks under it are separate steps. |
+| **Care and music** | Shake a cube to charge a snack, offer it to Cozmo, give him a Tune Up or choose a song. Feeding changes his in-game Energy. His charger supplies battery power. |
+| **Advanced** | Use Explorer to see through his camera and drive by hand. Meet Cozmo manages familiar faces. Find Home uses charger observations and can attempt a return to the pad. |
+| **Extras** | Try Workshop’s custom games, the soundboard and optional local AI chat. |
 
-Manually requested games, tricks and songs cost one Spark. Accepting a Freeplay game invitation is free even with no Sparks. Costs, reward distribution and some behavior timings are reconstruction defaults, not verified stock-app values. Existing profiles, settings, scores and imported models are preserved.
+### On the phone and through his eyes
 
-See the [reference audit](docs/reference/README.md) and [feature matrix](docs/reference/feature-matrix.md) for what was extracted from the supplied 3.6.6 package, what changed, and what remains incomplete. **This release does not establish full original-app parity.** Physical testing of this implementation is deferred. Physical calibration of camera-derived obstacle observations, visual localization corrections and routed cube approach remains open, alongside stock-app reachability of specialized activities and exact original choreography.
+<table>
+<tr><th>Choose a game</th><th>Choose a trick</th><th>Charger in the robot’s camera</th></tr>
+<tr>
+<td><img src="docs/screenshots/kids-play.png" width="220" alt="Workshop game selection on Android"></td>
+<td><img src="docs/screenshots/kids-tricks.png" width="220" alt="Workshop trick selection on Android"></td>
+<td><img src="docs/screenshots/charger-camera.png" width="220" alt="Explorer displaying a physical charger sticker through Cozmo’s camera"></td>
+</tr>
+</table>
 
-## Local AI
+## Optional personality and voices
 
-In **Companion**, download the pinned Qwen2.5 1.5B personality model or import a compatible LiteRT-LM file. Downloads resume across app restarts and are checked for integrity and runtime compatibility before replacing an installed model. Use normal internet Wi-Fi for the one-time setup; Cozmo's Wi-Fi has no internet. Spoken comments require an installed offline Android voice, with a setup shortcut provided. Freeplay works without a model or internet. The language model receives grounded scene/activity facts and cannot command motors. See [personality setup](docs/personality-setup.md).
+Freeplay, games and robot sounds work offline. To add generated comments about what Cozmo sees and does, connect the phone to **ordinary internet Wi-Fi** before joining Cozmo’s network. In **Advanced → Set up personality**, tap **Download personality model**. The download is about 1.6 GB. You can also import a compatible LiteRT-LM file.
 
-## Screenshots
+For spoken English or Dutch, choose **Download English & Dutch voices · 83 MB** in voice setup. The voice pack and the personality model are separate downloads. Once installed, both run on the phone. [Personality setup details](docs/personality-setup.md)
 
-<img src="docs/screenshots/pairing.png" width="260" alt="Cozmo Wi-Fi pairing">
+## If Cozmo needs a hand
 
-Pairing opens Home. Cozmo shows a wake-up expression, and you can use **Drive off charger** once the floor ahead is clear. Arcade cues and taps use the physical cubes. Camera games use Cozmo’s live feed.
+- **He stays on the charger.** Check the connection and the activity message. A cliff reading on the ramp is handled during straight departure. A pickup, fall or interruption in telemetry stops movement.
+- **He sees a cube but misses the trick.** Leave a clear approach to a side marker. In **Advanced → Home → Show activity log**, a rejected final docking pose can report the lateral offset, angle and measured fork height.
+- **He loses his charger position.** Open Explorer to check whether the charger sticker is visible. Reliable autonomous docking after displacement and repeatable cube manipulation across lighting conditions are still open hardware checks.
 
-## Verification and compatibility
+## Project and hardware notes
 
-- **Physical Cozmo firmware 2457:** Direct protocol handshake, telemetry, and camera verified via a PC Wi-Fi relay to the Android emulator. The app decoded 438 frames at 320×240 during a 30-second run. The robot reported an active accessory radio and three remembered cube IDs during the initial test. A later silent cube check confirmed three live cube connections, and acknowledgements for all three LED commands. A hands-off baseline reproduced two filtered tap reports during pairing and one while idle. There were no reports during the five seconds after the LED acknowledgements. Deliberate-tap recognition still needs verification. In later tests, wheel telemetry showed a 24 mm/s peak, 6 mm of forward odometry, and a stop. The head reached its target. The charger contacts cleared, then further departure stopped when a movement interlock activated. The lift target remains unverified. A synthesized sentence advanced the physical speaker playback counter, and live camera frames produced scene labels.
-- **Pending physical checks:** Phone-native Wi-Fi pairing, lift positioning, distance to fully leave the charger, cube taps and LEDs, robot speaker intelligibility, and end-to-end play on a full physical course. Face matching accuracy and local model response times need tests on real inputs. Stock app progress, animation assets, and the original Code Lab project format are separate from Workshop.
+Workshop is an independent reconstruction using the original 3.6.6 app as a behavior reference and newly authored sounds and expressions. Firmware 2457 is the primary hardware target. Physical sessions have confirmed camera reception and lift travel near 32–92 mm. The user confirmed the upper position visibly reached full height. The latest cube-alignment changes still need physical verification. [Physical observations](docs/physical-session-2026-12-05.md) · [Reference feature matrix](docs/reference/feature-matrix.md) · [Audio design](docs/audio-design.md)
 
-## Play all voices
-
-On Windows, join Cozmo's Wi-Fi on the PC if using the emulator, or join it on the phone if using a phone connected to ADB. Close the stock app and Workshop before running the script. It builds and installs the debug APKs, then plays all seven expression voices and fourteen soundboard cues in order. The wheels stay idle.
-
-```powershell
-.\scripts\Play-Chirps.ps1 -Volume 90
-```
-
-Add -PreviewPath followed by a WAV path to export the decoded frames locally without sending sound to Cozmo. Use -CheckCubes for a silent cube check that flashes the connected cubes and listens for a tap. See the [stock audio analysis](docs/audio-design.md) for what Workshop learned from the supplied app. Use the optional -Serial argument when multiple Android devices are attached. A released APK and a locally built APK may use different debug signing keys.
-
-## Build from source
-
-Use JDK 17 and Android SDK Platform 35. The Gradle wrapper is included.
-
-```sh
-./gradlew :app:testDebugUnitTest :app:assembleDebug
-```
-
-On Windows use `.\gradlew.bat`. The app APK is at `app/build/outputs/apk/debug/app-debug.apk`. To run the UDP and vision smoke test on an attached emulator, build `:app:assembleDebugAndroidTest`, install the app and test APKs, then run:
-
-```sh
-adb shell am instrument -w workshop.cozmo.arcade.test/workshop.cozmo.arcade.TransportInstrumentation
-```
-
-Workshop uses the published [PyCozmo protocol](https://pycozmo.readthedocs.io/en/stable/external/protocol.html). See [third-party notices](THIRD_PARTY_NOTICES.md) and the [vision model licenses](app/src/main/assets/vision/). The stock APK and OBB are separate from this project.
+GitHub Actions builds and signs the Android release from main. For local builds, use the included Gradle wrapper and the signing instructions. [Release build guide](docs/release-build.md) · [Build workflow](https://github.com/ThuGie/cozmo-workshop/actions/workflows/android.yml) · [Third-party notices](THIRD_PARTY_NOTICES.md)

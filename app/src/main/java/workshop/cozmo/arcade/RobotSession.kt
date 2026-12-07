@@ -7,6 +7,11 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 
 class WorkshopApplication : Application() {
+    internal val voiceDownload by lazy { VoiceDownload(this) }
+    override fun onCreate() {
+        super.onCreate()
+        if(getSharedPreferences("voice-transfer",0).contains("id")) voiceDownload
+    }
     internal val session by lazy { RobotSession(this) }
 }
 internal enum class WakeStage { IDLE, WAITING_FOR_ROBOT, LOOKING_UP, LEAVING_PAD, VERIFYING_FLOOR, LEARNING_HOME, READY, FAILED }

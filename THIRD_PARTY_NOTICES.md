@@ -40,3 +40,9 @@ The app bundles Google's Hand Landmarker model and uses the MediaPipe Tasks Visi
 ## Functional printed-marker interoperability data
 
 `vision/stock-marker-dictionary.bin` contains compact grayscale functional descriptors derived from the supplied Cozmo 3.6.6 native marker-recognition table. It supports the existing printed cube/charger markers; it does not contain stock audio, face animations or UI artwork. Provenance, hashes, class mappings and geometry evidence are recorded in `docs/reference/marker-dictionary.json`. The marker matcher and application behavior are independently implemented.
+
+## Downloadable KittenTTS 2 Mini voices
+
+Workshop downloads the 82,711,386-byte int8 ONNX model from [KittenML](https://huggingface.co/KittenML/kitten-tts-2-mini/tree/8e89ae2a718ee4bb893c67d67657e520e6112faf) on request. The app includes the Danny (English) and Daan (Dutch) style matrices, the model vocabulary and the model repository's English pronunciation dictionary. KittenML distributes these assets under Apache-2.0. The license is in voice/kitten-LICENSE.txt.
+
+The offline phonemizer uses the Dutch eSpeak lexicon and character-context prediction weights for Dutch and English from [gruut](https://github.com/rhasspy/gruut). The original lexicon and CRF weights were converted to compressed JSON for direct use on Android. The gruut MIT notice is included in voice/gruut-LICENSE.txt. Inference uses the Microsoft ONNX Runtime Android CPU library under the MIT license. The voice download is independent of the personality language model.

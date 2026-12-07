@@ -11,8 +11,8 @@ android {
         minSdk = 29
         targetSdk = 35
         testInstrumentationRunner = "workshop.cozmo.arcade.TransportInstrumentation"
-        versionCode = 34
-        versionName = "0.3.31"
+        versionCode = 35
+        versionName = "0.3.32"
     }
     signingConfigs.getByName("debug") {
         providers.environmentVariable("WORKSHOP_DEBUG_KEYSTORE").orNull?.let { path ->
@@ -35,6 +35,7 @@ android {
     packaging { jniLibs.pickFirsts += "**/libc++_shared.so" }
 }
 dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     implementation("com.google.zxing:core:3.4.1")
     implementation("com.google.mediapipe:tasks-vision:1.2.3")
     implementation("org.opencv:opencv:4.10.0")

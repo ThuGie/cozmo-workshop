@@ -20,6 +20,7 @@ internal fun PersonalitySetup(local: LocalCompanion,enabled: Boolean,onImport: (
     var mobile by remember { mutableStateOf(false) }
     fun amount(bytes: Long)=if(bytes<1_000_000_000L) String.format(Locale.getDefault(),"%.1f MB",bytes/1_000_000.0) else String.format(Locale.getDefault(),"%.2f GB",bytes/1_000_000_000.0)
     Column(Modifier.fillMaxWidth(),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+        VoiceSetup()
         Text("Set up his personality",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
         Text("Download the model once. Cozmo can then make his own playful comments without internet.")
         Text("${PersonalityDownload.NAME} · ${amount(PersonalityDownload.SIZE)} · Apache 2.0",style=MaterialTheme.typography.bodyMedium)

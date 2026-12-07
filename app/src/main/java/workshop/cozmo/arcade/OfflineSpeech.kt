@@ -58,6 +58,13 @@ internal class OfflineSpeech(private val context: Context) : AutoCloseable {
     }
 
     suspend fun synthesize(text: String, mood: Mood): List<ByteArray> = synthesis.withLock { withContext(Dispatchers.IO) {
+        if(KittenVoice.model(context).length()==VoiceDownload.SIZE) {
+            try {
+                return@withContext KittenVoice.robotFrames(KittenVoice.render(context,text.take(160),speechLanguage(context),mood))
+            } catch(cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch(failure: Exception) { android.util.Log.w("CozmoVoice","Neural synthesis failed",failure) }
+            catch(failure: LinkageError) { android.util.Log.w("CozmoVoice","Neural runtime unavailable",failure) }
+        }
         if(withTimeoutOrNull(2000) { initialized.await() }!=true || !ready) return@withContext emptyList()
         val file = File.createTempFile("cozmo-voice-", ".wav", context.cacheDir)
         try {

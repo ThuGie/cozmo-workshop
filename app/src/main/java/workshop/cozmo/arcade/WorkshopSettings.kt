@@ -23,8 +23,7 @@ internal fun WorkshopSettings(session: RobotSession,muted: Boolean,onMute: (Bool
             for((code,label) in listOf("en" to "English","nl" to "Nederlands"))
                 FilterChip(selected=session.spokenLanguage==code,onClick={session.chooseLanguage(code)},label={Text(label)})
         }
-        Text(if(session.spokenLanguage=="nl") "Voor spraak heeft Android een offline Nederlandse stem nodig."
-            else "Speech requires an installed offline English voice.")
+        VoiceSetup()
         SettingsToggle("Mute Cozmo","Quiet mode for his speaker.",muted,onMute)
         Text("Speaker volume · $volume%",style=MaterialTheme.typography.titleMedium)
         Slider(volume.toFloat(),{ onVolume(it.toInt()) },valueRange=0f..100f,enabled=!muted)

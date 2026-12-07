@@ -37,8 +37,8 @@ internal suspend fun RobotSession.driveDistance(mm: Float, maxMs: Long = 3500) {
         }
     } finally { if(owns(token,ControlOwner.ACTIVITY)) robot.stop() }
 }
-internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0) {
-    stageForCube(id)
+internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0, forceStaging: Boolean = false) {
+    stageForCube(id, forceStaging)
     val token=actionEpoch
     val deadline=SystemClock.elapsedRealtime()+12000
     var stable=0
@@ -87,6 +87,28 @@ internal suspend fun RobotSession.approachCube(id: Int, stopMm: Double = 85.0) {
     } finally { if(owns(token,ControlOwner.ACTIVITY)) robot.stop() }
 }
 
+private suspend fun RobotSession.insertForks(id: Int): CubePose {
+    for (attempt in 1..2) {
+        check(liftTo(RobotMotion.MIN_LIFT)) { "Forks did not reach their floor position" }
+        approachCube(id,75.0,forceStaging=attempt==2)
+        val pose=cubeAfter(id,SystemClock.elapsedRealtime()) ?: error("Cube disappeared before docking")
+        val face=pose.robotPoint() ?: error("Cube face position unavailable")
+        val center=pose.robotPoint(center=true) ?: error("Cube height unavailable")
+        val goal=navigationWorld.approachGoal(pose,75.0)
+        val state=robot.telemetry ?: error("Robot state lost")
+        val yaw=goal?.let { navigationWorld.rawHeading(it.second)-state.heading }
+        check(center.height in 8.0..38.0) { "Cube is outside floor docking height" }
+        if(yaw!=null && abs(atan2(sin(yaw),cos(yaw)))<.12 && abs(face.right)<5 &&
+            face.forward in 53.0..85.0 && abs(state.liftHeight-RobotMotion.MIN_LIFT)<1.5f) {
+            val stroke=(face.forward-53.0).toFloat()
+            if(stroke>2f) driveDistance(stroke,1800)
+            return pose
+        }
+        trace("Cube $id docking attempt $attempt: forward=${face.forward}, right=${face.right}, yaw=$yaw, lift=${state.liftHeight}")
+    }
+    error("Could not square the lowered forks with the cube face")
+}
+
 internal suspend fun RobotSession.reacquireCube(id: Int) {
     if(freshCube(id)!=null) return
     check(searchForCube(id)!=null) { "Cube could not be reacquired from the searched views" }
@@ -109,16 +131,8 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
         reacquireCube(id)
         for(attempt in 1..2) {
             describeActivity(if(attempt==1) "Aligning with the cube" else "Trying the pickup from a fresh alignment")
-            check(liftTo(32f)) { "Lift could not lower" }
-            approachCube(id,75.0)
-            // Record the floor reference before the near marker can disappear under the camera.
-            val atLift=cubeAfter(id,SystemClock.elapsedRealtime()) ?: error("Cube lost before fork insertion")
-            val floorHeight=atLift.robotPoint(center=true)?.height ?: error("Cube height unavailable")
-            check(floorHeight in 8.0..38.0) { "Cube is outside floor pickup height" }
-            val face=atLift.robotPoint() ?: error("Cube face position unavailable")
-            check(abs(face.right)<8 && face.forward in 48.0..86.0) { "Cube is outside the fork approach" }
-            val insertion=(face.forward-53.0).coerceIn(0.0,30.0).toFloat()
-            if(insertion>2f) driveDistance(insertion,1600)
+            val atLift=insertForks(id)
+            val floorHeight=atLift.robotPoint(center=true)!!.height
             vocal(VoiceIntent.EFFORT,Mood.CURIOUS)
             check(liftTo(76f)) { "Lift did not rise" }
             check(headTo(.22f)) { "Couldn't look at the raised cube" }
@@ -264,12 +278,11 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
             emotions.event("StrongWorkoutCompleted")
         }
         CubeTrick.ROLL -> {
-            check(liftTo(32f));approachCube(first,75.0)
-            val before=cubeAfter(first,SystemClock.elapsedRealtime()) ?: error("No aligned cube face before roll")
+            val before=insertForks(first)
             val rollStarted=SystemClock.elapsedRealtime()
-            driveDistance(18f)
             check(liftTo(90f));delay(450)
-            check(liftTo(32f))
+            check(liftTo(RobotMotion.MIN_LIFT))
+            driveDistance(-20f,1600)
             val after=cubeAfter(first,SystemClock.elapsedRealtime(),1800) ?: error("Cube roll not visually confirmed")
             check(before.markerFace!=null && after.markerFace!=null && before.markerFace!=after.markerFace &&
                 after.at>rollStarted && after.robotPoint(center=true)?.height?.let { it in 8.0..38.0 }==true &&

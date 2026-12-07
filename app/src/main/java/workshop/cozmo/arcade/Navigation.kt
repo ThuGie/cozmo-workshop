@@ -83,13 +83,13 @@ internal suspend fun RobotSession.planObservedRoute(goal: MapPoint,clearance: Do
     } finally { if(owns(token,ControlOwner.ACTIVITY)) robot.stop() }
 }
 
-internal suspend fun RobotSession.stageForCube(id: Int) {
+internal suspend fun RobotSession.stageForCube(id: Int, forceStaging: Boolean = false) {
     val pose=freshCube(id) ?: error("Cube not visible for route planning")
     val relative=pose.robotPoint() ?: error("Cube pose lacks matching robot state")
     var goal=navigationWorld.approachGoal(pose,150.0) ?: error("Show a side marker to approach the cube")
     val initialHeading=robot.telemetry?.heading?.toDouble() ?: error("Robot state lost")
     val facing=navigationWorld.rawHeading(goal.second)-initialHeading
-    if(relative.forward<180 && abs(atan2(sin(facing),cos(facing)))<.25) return
+    if(!forceStaging && relative.forward in 65.0..180.0 && abs(relative.right)<6 && abs(atan2(sin(facing),cos(facing)))<.10) return
     var targetMovement=robot.lastCubeMovement(id)?.at ?: 0L
     val token=actionEpoch
     val deadline=SystemClock.elapsedRealtime()+25000

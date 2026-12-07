@@ -126,8 +126,14 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
     try {
     check(heldCubeId==null || trick in setOf(CubeTrick.PICKUP,CubeTrick.CARRY,CubeTrick.PLACE,CubeTrick.WORKOUT,CubeTrick.STACK,CubeTrick.PYRAMID)) { "Put down the carried cube first" }
     check(headTo(-0.15f)) { "Head position unavailable" }
+    suspend fun raiseToCarryHeight() {
+        check(liftTo(RobotMotion.MAX_LIFT)) { "Lift did not reach the 92 mm carry position" }
+    }
     suspend fun pickup(id: Int=first) {
-        if(heldCubeId==id) return
+        if(heldCubeId==id) {
+            raiseToCarryHeight()
+            return
+        }
         reacquireCube(id)
         for(attempt in 1..2) {
             describeActivity(if(attempt==1) "Aligning with the cube" else "Trying the pickup from a fresh alignment")
@@ -148,6 +154,7 @@ internal fun RobotSession.cubeTrick(trick: CubeTrick, sparked: Boolean = true, t
                 raisedFrames>=2
             }) {
                 confirmGrasp(id,atLift)
+                raiseToCarryHeight()
                 vocal(VoiceIntent.PRIDE,Mood.HAPPY)
                 return
             }

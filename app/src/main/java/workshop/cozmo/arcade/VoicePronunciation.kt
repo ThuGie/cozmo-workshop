@@ -3,12 +3,12 @@ package workshop.cozmo.arcade
 import android.content.Context
 import org.json.JSONObject
 import java.util.Locale
-import java.util.zip.GZIPInputStream
+
 
 /** Word pronunciations with a character-context CRF for names and unseen words. */
 internal class VoicePronunciation(context: Context, private val language: String) {
-    private val data=context.assets.open("voice/$language.json.gz").use { input ->
-        GZIPInputStream(input).bufferedReader().use { JSONObject(it.readText()) }
+    private val data=context.assets.open("voice/$language.json").use { input ->
+        input.bufferedReader().use { JSONObject(it.readText()) }
     }
     private val lexicon=data.getJSONObject("lexicon")
     private val labels=data.getJSONArray("labels").let { a -> Array(a.length()) { a.getString(it) } }
